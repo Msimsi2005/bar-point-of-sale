@@ -9,7 +9,7 @@ import { API_BASE } from "../lib/supabase";
 import { businessDateKey, businessMonthKey, customerCreditDelta, fromBase, splitVat, toBase } from "../lib/money";
 import { summarizeCashUp, submitCashUp, type CashUpRecord } from "../lib/cashup";
 import { normalizeAuditLog, type AuditEntry } from "../lib/audit";
-import { createClickLock, publicError, reuseSaleId } from "../lib/feedback";
+import { chargeKeyChanged, createClickLock, publicError, reuseSaleId } from "../lib/feedback";
 import { TillPhoto, useOnline } from "./Feedback";
 import { postReceipt } from "../lib/receiving";
 import { cartAddedMessage } from "../lib/cartNotice";
@@ -1502,7 +1502,7 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
   const [selectedCustomerId, setSelectedCustomerId] = useState(tab.customerId ?? "");
   const [charging, setCharging] = useState(false);
   const [chargeError, setChargeError] = useState("");
-  const saleIdRef = useRef<string | null>(null);
+  const saleAttempt = useRef<{ id: string; key: string } | null>(null);
   const chargeLock = useRef(createClickLock());
   const accountAmountInputId = "payment-account-amount";
   const cashTenderedInputId = "payment-cash-tendered";
@@ -1552,8 +1552,14 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
         : isDeposit
           ? "deposit"
           : "purchase";
-    const saleId = reuseSaleId(saleIdRef.current, crypto.randomUUID());
-    saleIdRef.current = saleId;
+    const chargeKey = [paymentLabel, accountAction, String(saleAmount), selectedCustomerId, isCash ? String(cashAmount) : ""].join("|");
+    if (chargeKeyChanged(saleAttempt.current, chargeKey)) {
+      chargeLock.current.release();
+      setChargeError("The last attempt may already be saved. Close this window and check today's sales before charging a different tender.");
+      return;
+    }
+    const saleId = reuseSaleId(saleAttempt.current, crypto.randomUUID(), chargeKey);
+    saleAttempt.current = { id: saleId, key: chargeKey };
     const sale: SaleRecord = {
       id: saleId,
       tabName: tab.name,
@@ -3772,6 +3778,14 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
   const { config, menu } = tenant;
   const staff = tenant.staff.find((s) => s.id === staffId);
   const permissions = staff?.permissions ?? defaultPermissionsForRole(staff?.role ?? "bartender");
+  useEffect(() => {
+    if (!cashClosing || adjustingId) return;
+    const cashierId = permissions.viewSales ? cashStaffId : staffId;
+    const present = (tenant.config.cashUps ?? []).some((entry) => entry.status === "completed" && entry.businessDate === cashDate && entry.staffId === cashierId);
+    if (present) return;
+    cashLock.current.release();
+    setCashClosing(false);
+  }, [cashClosing, adjustingId, cashDate, cashStaffId, staffId, permissions.viewSales, tenant]);
   const configuredCurrency = defaultCurrency(config);
   const enabledCats = ["All", ...config.categories.filter((c) => c.enabled).map((c) => c.name)];
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? null;
@@ -4102,6 +4116,8 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
             return count.openingFloat || count.expenses || count.removals || count.actualClosing;
           });
           if (dirty && !window.confirm("Close without saving this cash-up?")) return;
+          cashLock.current.release();
+          setCashClosing(false);
           setShowCashUp(false);
         };
         return (
@@ -4247,12 +4263,12 @@ export default function App() {
       const status = (error as { status?: number })?.status;
       console.error("tenant save failed", status ?? "network");
       if (status === 409) {
-        toast.message("The till reloaded the latest save.");
         try {
-          const fresh = await apiGetTenant(snapshot.email, tenantToken);
+          const fresh = await apiGetTenant(snapshot.email, sentToken);
           setTenant(rowToTenant(fresh));
+          toast.message("The till reloaded the latest save.");
         } catch {
-          toast.error(publicError(error, "The save did not reach the server.", navigator.onLine));
+          toast.error("The till could not reload the latest save.");
         }
         return;
       }

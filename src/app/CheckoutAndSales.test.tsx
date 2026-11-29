@@ -121,6 +121,22 @@ describe("PaymentModal", () => {
     randomUuid.mockRestore();
   });
 
+  it("does not send a different tender after a failed charge", async () => {
+    const user = userEvent.setup();
+    const onComplete = vi.fn().mockRejectedValueOnce(new Error("The server did not answer."));
+    const randomUuid = vi.spyOn(crypto, "randomUUID").mockReturnValue("sale-uuid-a");
+
+    render(<PaymentModal tab={tab as never} tenant={tenant as never} staffId="staff-1" onClose={() => {}} onComplete={onComplete} />);
+    await user.type(screen.getByPlaceholderText("R0.00"), "115");
+    await user.click(screen.getByRole("button", { name: "COMPLETE CASH PAYMENT" }));
+    expect(await screen.findByText("The server did not answer.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Card" }));
+    await user.click(screen.getByRole("button", { name: "CHARGE R115.00" }));
+    expect(await screen.findByText("The last attempt may already be saved. Close this window and check today's sales before charging a different tender.")).toBeInTheDocument();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    randomUuid.mockRestore();
+  });
+
   it("allows card checkout without a cash amount", async () => {
     const user = userEvent.setup();
     const onComplete = vi.fn();
