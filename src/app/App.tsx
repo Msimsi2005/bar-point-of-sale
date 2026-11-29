@@ -8,6 +8,7 @@ import {
 import { API_BASE } from "../lib/supabase";
 import { businessDateKey, businessMonthKey, customerCreditDelta, fromBase, splitVat, toBase } from "../lib/money";
 import { cartAddedMessage } from "../lib/cartNotice";
+import { prepareProductImage } from "../lib/productImage";
 import { toast, Toaster } from "sonner";
 import "sonner/dist/styles.css";
 import {
@@ -136,6 +137,7 @@ interface MenuItem {
   description: string; stock: number; cost?: number; popular?: boolean;
   currencyCode?: string;
   basePrice?: number;
+  image?: string | null;
 }
 
 interface OrderItem { menuItem: MenuItem; qty: number; }
@@ -2274,7 +2276,7 @@ export function SalesSection({ sales, currency: displayCurrency, staff = [], men
 // ADMIN PANEL
 // ─────────────────────────────────────────────────────────────────────────────
 
-function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdate, onBack }: { tenant: Tenant; currentStaffId: string; onTenantChange: (t: Tenant) => void; onCredentialsUpdate: (patch: { loginEmail?: string; password?: string; staffId: string; pin?: string; }) => Promise<void>; onBack: () => void; }) {
+export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdate, onBack }: { tenant: Tenant; currentStaffId: string; onTenantChange: (t: Tenant) => void; onCredentialsUpdate: (patch: { loginEmail?: string; password?: string; staffId: string; pin?: string; }) => Promise<void>; onBack: () => void; }) {
   const [section, setSection] = useState<AdminSection>("products");
   const [editingProduct, setEditingProduct] = useState<MenuItem | null>(null);
   const [showAddProductModal, setShowAddProductModal] = useState(false);
@@ -2311,11 +2313,15 @@ function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdat
   const [credentialsError, setCredentialsError] = useState("");
   const [credentialsSaved, setCredentialsSaved] = useState("");
   const logoRef = useRef<HTMLInputElement>(null);
+  const [pictureBusy, setPictureBusy] = useState(false);
+  const [pictureNote, setPictureNote] = useState("");
+  const [pictureSource, setPictureSource] = useState<string | null>(null);
+  const [pictureCut, setPictureCut] = useState(false);
 
   const { config, businessInfo, menu } = tenant;
   const currentStaff = tenant.staff.find((s) => s.id === currentStaffId) ?? null;
   const currentPermissions = currentStaff?.permissions ?? defaultPermissionsForRole(currentStaff?.role ?? "bartender");
-  const emptyProduct = (): MenuItem => ({ id: uid(), name: "", category: config.categories.find((c) => c.enabled)?.name ?? "Cocktails", price: 0, cost: 0, description: "", stock: -1, currencyCode: config.defaultCurrencyCode });
+  const emptyProduct = (): MenuItem => ({ id: uid(), name: "", category: config.categories.find((c) => c.enabled)?.name ?? "Cocktails", price: 0, cost: 0, description: "", stock: -1, currencyCode: config.defaultCurrencyCode, image: null });
   const [productForm, setProductForm] = useState<MenuItem>(emptyProduct());
   const [bizForm, setBizForm] = useState<BusinessInfo>({ ...businessInfo });
 
@@ -2334,13 +2340,66 @@ function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdat
     setMyPinForm(currentStaff?.pin ?? "");
   }, [currentStaff?.pin]);
 
+  function resetPicture() {
+    setPictureBusy(false);
+    setPictureNote("");
+    setPictureSource(null);
+    setPictureCut(false);
+  }
+
+  async function importProductPicture(file: File) {
+    setPictureBusy(true);
+    setPictureNote("");
+    try {
+      const result = await prepareProductImage(file);
+      setPictureSource(result.original);
+      setPictureCut(result.cut);
+      setProductForm((current) => ({ ...current, image: result.image }));
+      setPictureNote(result.note);
+    } catch (error: unknown) {
+      setPictureNote(error instanceof Error ? error.message : "That picture could not be used.");
+    } finally {
+      setPictureBusy(false);
+    }
+  }
+
+  async function removeProductBackground() {
+    const source = pictureSource ?? productForm.image;
+    if (!source || pictureBusy) return;
+    setPictureBusy(true);
+    setPictureNote("");
+    try {
+      const result = await prepareProductImage(source, { cut: true });
+      setPictureSource(result.original);
+      setPictureCut(result.cut);
+      setProductForm((current) => ({ ...current, image: result.image }));
+      setPictureNote(result.note);
+    } catch (error: unknown) {
+      setPictureNote(error instanceof Error ? error.message : "The background could not be removed.");
+    } finally {
+      setPictureBusy(false);
+    }
+  }
+
+  function keepProductBackground() {
+    if (!pictureSource) return;
+    setProductForm((current) => ({ ...current, image: pictureSource }));
+    setPictureCut(false);
+    setPictureNote("Background kept.");
+  }
+
+  function clearProductPicture() {
+    setProductForm((current) => ({ ...current, image: null }));
+    resetPicture();
+  }
+
   function saveProduct() {
     if (!productForm.name.trim() || productForm.price <= 0) return;
     if (productSaving) return;
     setProductSaving(true);
     setTimeout(() => {
       const newMenu = editingProduct ? menu.map((m) => m.id === editingProduct.id ? productForm : m) : [...menu, { ...productForm, id: uid() }];
-      update({ menu: newMenu }); setEditingProduct(null); setProductForm(emptyProduct()); setShowAddProductModal(false);
+      update({ menu: newMenu }); setEditingProduct(null); setProductForm(emptyProduct()); setShowAddProductModal(false); resetPicture();
       setProductSaving(false);
       setProductSaved(true);
       setTimeout(() => setProductSaved(false), 2000);
@@ -2678,6 +2737,27 @@ function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdat
     );
   }
 
+  const pictureField = (
+    <div className="sm:col-span-2">
+      <label className="text-xs text-muted-foreground mb-1 block">Picture</label>
+      <div className="flex items-center gap-3">
+        <div className="h-28 w-28 shrink-0 rounded-xl border border-border overflow-hidden flex items-center justify-center" style={{ backgroundColor: "#1a1512", backgroundImage: "linear-gradient(45deg, rgba(255,255,255,0.07) 25%, transparent 25%), linear-gradient(-45deg, rgba(255,255,255,0.07) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, rgba(255,255,255,0.07) 75%), linear-gradient(-45deg, transparent 75%, rgba(255,255,255,0.07) 75%)", backgroundSize: "16px 16px", backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0" }}>
+          {productForm.image ? <img src={productForm.image} alt="" className="h-full w-full object-contain drop-shadow-[0_8px_10px_rgba(0,0,0,0.45)]" /> : <Upload size={16} className="text-muted-foreground" />}
+        </div>
+        <div className="flex flex-col items-start gap-1.5">
+          <label className={`rounded-lg border border-border px-3 py-1.5 text-xs text-foreground hover:bg-white/5 ${pictureBusy ? "opacity-40 pointer-events-none" : "cursor-pointer"}`}>
+            Import picture
+            <input aria-label="Product picture" type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" disabled={pictureBusy} onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void importProductPicture(file); }} />
+          </label>
+          {productForm.image && pictureCut && <button type="button" onClick={keepProductBackground} disabled={pictureBusy} className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40">Keep background</button>}
+          {productForm.image && !pictureCut && <button type="button" onClick={removeProductBackground} disabled={pictureBusy} className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground disabled:opacity-40">Remove background</button>}
+          {productForm.image && <button type="button" onClick={clearProductPicture} disabled={pictureBusy} className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-red-400 disabled:opacity-40">Remove picture</button>}
+          <p className="text-[11px] text-muted-foreground">{pictureBusy ? "Preparing the picture…" : pictureNote}</p>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="h-screen w-screen flex flex-col bg-background text-foreground" style={{ fontFamily: "'Barlow', sans-serif" }}>
       <header className="flex items-center justify-between px-6 py-3 border-b border-border bg-card/60 shrink-0">
@@ -2694,7 +2774,7 @@ function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdat
       <div className="flex flex-col md:flex-row flex-1 overflow-hidden min-h-0">
         <aside className="w-full md:w-44 md:shrink-0 border-b md:border-b-0 md:border-r border-border bg-card/30 flex flex-row md:flex-col py-2 md:py-3 gap-1 px-2 overflow-x-auto md:overflow-y-auto">
           {allowedNavItems.map(({ id, label, icon: Icon }) => (
-            <button key={id} onClick={() => { setSection(id); setEditingProduct(null); setProductForm(emptyProduct()); }} className={`shrink-0 flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${section === id ? "bg-primary/15 text-primary border border-primary/20" : "text-muted-foreground hover:text-foreground hover:bg-white/5 border border-transparent"}`}><Icon size={14} /> {label}</button>
+            <button key={id} onClick={() => { setSection(id); setEditingProduct(null); setProductForm(emptyProduct()); resetPicture(); }} className={`shrink-0 flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${section === id ? "bg-primary/15 text-primary border border-primary/20" : "text-muted-foreground hover:text-foreground hover:bg-white/5 border border-transparent"}`}><Icon size={14} /> {label}</button>
           ))}
         </aside>
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 min-w-0">
@@ -2708,7 +2788,7 @@ function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdat
                     <button onClick={openReceiveStockSession} className="flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 text-primary px-4 py-2 text-sm font-semibold hover:bg-primary/15">
                       <Package size={14} /> Receive Stock
                     </button>
-                    <button onClick={() => { setProductForm(emptyProduct()); setEditingProduct(null); setShowAddProductModal(true); }} className="flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-4 py-2 text-sm font-semibold hover:opacity-90"><Plus size={14} /> Add Product</button>
+                    <button onClick={() => { setProductForm(emptyProduct()); setEditingProduct(null); resetPicture(); setShowAddProductModal(true); }} className="flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-4 py-2 text-sm font-semibold hover:opacity-90"><Plus size={14} /> Add Product</button>
                   </div>
                 )}
               </div>
@@ -2962,6 +3042,7 @@ function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdat
                 <div className="rounded-xl border border-border bg-card/40 p-5 mb-5">
                   <p className="text-xs font-semibold text-muted-foreground mb-4 uppercase tracking-widest" style={{ fontFamily: "'DM Mono', monospace" }}>Editing: {editingProduct.name}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {pictureField}
                     <div><label className="text-xs text-muted-foreground mb-1 block">Name *</label><input value={productForm.name} onChange={(e) => setProductForm({...productForm, name: e.target.value})} placeholder="Product name" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50" /></div>
                     <div><label className="text-xs text-muted-foreground mb-1 block">Category</label><select value={productForm.category} onChange={(e) => setProductForm({...productForm, category: e.target.value})} className="w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{enabledCats.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
                     <div><label className="text-xs text-muted-foreground mb-1 block">Currency</label><select value={productForm.currencyCode ?? config.defaultCurrencyCode} onChange={(e) => setProductForm({...productForm, currencyCode: e.target.value})} className="w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{config.currencies.filter((c) => c.enabled).map((c) => <option key={c.code} value={c.code}>{c.code} — {c.symbol} (1 ZAR = {c.rate})</option>)}</select></div>
@@ -2973,18 +3054,19 @@ function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdat
                   </div>
                   <div className="flex gap-2 mt-4">
                     <button onClick={saveProduct} disabled={!productForm.name.trim()||productForm.price<=0||productSaving} className={`flex items-center gap-1.5 rounded-lg px-5 py-2.5 text-sm font-semibold transition-all disabled:opacity-30 ${productSaved ? "bg-green-600 text-white" : "bg-primary text-primary-foreground hover:opacity-90"}`}>{productSaving ? <><span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />Saving…</> : productSaved ? <><Check size={13} /> Saved</> : <><Save size={13} />Save</>}</button>
-                    <button onClick={() => { setEditingProduct(null); setProductForm(emptyProduct()); }} className="rounded-lg border border-border px-4 py-2.5 text-sm text-muted-foreground hover:text-foreground">Cancel</button>
+                    <button onClick={() => { setEditingProduct(null); setProductForm(emptyProduct()); resetPicture(); }} className="rounded-lg border border-border px-4 py-2.5 text-sm text-muted-foreground hover:text-foreground">Cancel</button>
                   </div>
                 </div>
               )}
 
               <Dialog open={showAddProductModal} onOpenChange={setShowAddProductModal}>
-                <DialogContent className="sm:max-w-md">
+                <DialogContent className="sm:max-w-lg">
                   <DialogHeader>
                     <DialogTitle>Add New Product</DialogTitle>
                     <DialogDescription>Fill in the details below to add a new product to your menu.</DialogDescription>
                   </DialogHeader>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">
+                    {pictureField}
                     <div><label className="text-xs text-muted-foreground mb-1 block">Name *</label><input autoFocus value={productForm.name} onChange={(e) => setProductForm({...productForm, name: e.target.value})} placeholder="Product name" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50" /></div>
                     <div><label className="text-xs text-muted-foreground mb-1 block">Category</label><select value={productForm.category} onChange={(e) => setProductForm({...productForm, category: e.target.value})} className="w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{enabledCats.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
                     <div><label className="text-xs text-muted-foreground mb-1 block">Currency</label><select value={productForm.currencyCode ?? config.defaultCurrencyCode} onChange={(e) => setProductForm({...productForm, currencyCode: e.target.value})} className="w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{config.currencies.filter((c) => c.enabled).map((c) => <option key={c.code} value={c.code}>{c.code} — {c.symbol} (1 ZAR = {c.rate})</option>)}</select></div>
@@ -2995,7 +3077,7 @@ function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdat
                     <div className="sm:col-span-2 flex items-center gap-2"><input type="checkbox" id="pop-modal" checked={!!productForm.popular} onChange={(e) => setProductForm({...productForm, popular: e.target.checked})} className="accent-amber-500 w-4 h-4" /><label htmlFor="pop-modal" className="text-sm text-muted-foreground">Popular</label></div>
                   </div>
                   <DialogFooter>
-                    <button onClick={() => { setShowAddProductModal(false); setProductForm(emptyProduct()); }} className="rounded-lg border border-border px-4 py-2.5 text-sm text-muted-foreground hover:text-foreground">Cancel</button>
+                    <button onClick={() => { setShowAddProductModal(false); setProductForm(emptyProduct()); resetPicture(); }} className="rounded-lg border border-border px-4 py-2.5 text-sm text-muted-foreground hover:text-foreground">Cancel</button>
                     <button onClick={saveProduct} disabled={!productForm.name.trim()||productForm.price<=0||productSaving} className={`flex items-center gap-1.5 rounded-lg px-5 py-2.5 text-sm font-semibold transition-all disabled:opacity-30 ${productSaved ? "bg-green-600 text-white" : "bg-primary text-primary-foreground hover:opacity-90"}`}>{productSaving ? <><span className="w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />Saving…</> : productSaved ? <><Check size={13} />Added</> : <><Plus size={13} />Add Product</>}</button>
                   </DialogFooter>
                 </DialogContent>
@@ -3018,8 +3100,13 @@ function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdat
                     {menu.map((item) => (
                       <tr key={item.id} className="border-b border-border/50 hover:bg-white/3">
                         <td className="px-4 py-2.5">
-                          <p className="text-sm font-medium">{item.name}</p>
-                          <p className="text-xs text-muted-foreground truncate max-w-[200px]">{item.description}</p>
+                          <div className="flex items-center gap-2">
+                            {item.image && <img src={item.image} alt="" className="h-9 w-9 rounded-md object-contain bg-[radial-gradient(ellipse_at_center,rgba(200,130,58,0.35),transparent_70%)]" />}
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium">{item.name}</p>
+                              <p className="text-xs text-muted-foreground truncate max-w-[200px]">{item.description}</p>
+                            </div>
+                          </div>
                         </td>
                         <td className="px-4 py-2.5 text-xs text-muted-foreground">{item.category}</td>
                         <td className="px-4 py-2.5 text-right text-sm font-semibold tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{(config.currencies.find((currency) => currency.code === (item.currencyCode ?? config.defaultCurrencyCode))?.symbol ?? "R")}{item.price.toFixed(2)}</td>
@@ -3032,7 +3119,7 @@ function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentialsUpdat
                           {item.stock===0 ? <span className="text-[10px] font-semibold text-red-400 bg-red-400/10 px-2 py-0.5 rounded-md">OUT</span> : item.popular ? <span className="text-[10px] text-primary font-bold">● HOT</span> : <span className="text-[10px] text-muted-foreground">—</span>}
                         </td>
                         <td className="px-4 py-2.5 text-right whitespace-nowrap">
-                          <button onClick={() => { setEditingProduct(item); setProductForm({...item}); }} className="p-1.5 text-muted-foreground hover:text-primary"><Edit2 size={13} /></button>
+                          <button onClick={() => { setEditingProduct(item); setProductForm({...item}); resetPicture(); }} className="p-1.5 text-muted-foreground hover:text-primary"><Edit2 size={13} /></button>
                           <button onClick={() => { if (window.confirm(`Delete ${item.name}?`)) update({ menu: menu.filter((m) => m.id!==item.id) }); }} className="p-1.5 text-muted-foreground hover:text-red-400"><Trash2 size={13} /></button>
                         </td>
                       </tr>
@@ -3501,7 +3588,10 @@ function ClientDisplay({ activeTab, tenant, onBack }: { activeTab: Tab | null; t
               {prepaid > 0 && <div className="text-right"><p className="text-[10px] text-muted-foreground uppercase tracking-widest" style={{ fontFamily: "'DM Mono', monospace" }}>Prepaid</p><p className="text-lg font-bold text-green-400" style={{ fontFamily: "'DM Mono', monospace" }}>{configuredCurrency.symbol}{prepaid.toFixed(2)}</p></div>}
             </div>
             <div className="px-6 py-3 max-h-56 overflow-y-auto space-y-2">
-              {activeTab.orders.length === 0 ? <p className="text-sm text-muted-foreground text-center py-6">Your order will appear here…</p> : activeTab.orders.map((o) => <div key={o.menuItem.id} className="flex justify-between"><p className="text-sm font-medium">{o.qty}× {o.menuItem.name}</p><span style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(toBase(o.menuItem.price, o.menuItem.currencyCode, tenant.config.currencies) * o.qty, configuredCurrency)}</span></div>)}
+              {activeTab.orders.length === 0 ? <p className="text-sm text-muted-foreground text-center py-6">Your order will appear here…</p> : activeTab.orders.map((o) => {
+                const shot = tenant.menu.find((item) => item.id === o.menuItem.id)?.image;
+                return <div key={o.menuItem.id} className="flex items-center justify-between gap-3"><p className="text-sm font-medium flex items-center gap-2 min-w-0">{shot && <img src={shot} alt="" className="h-8 w-8 object-contain shrink-0" />}<span className="truncate">{o.qty}× {o.menuItem.name}</span></p><span style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(toBase(o.menuItem.price, o.menuItem.currencyCode, tenant.config.currencies) * o.qty, configuredCurrency)}</span></div>;
+              })}
             </div>
             {activeTab.orders.length > 0 && (
               <div className="px-6 py-4 border-t border-border space-y-1 bg-white/2">
@@ -3611,7 +3701,8 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
       if (tab.id !== activeTabId) return tab;
       const existing = tab.orders.find((o) => o.menuItem.id === item.id);
       if (existing) return { ...tab, orders: tab.orders.map((o) => o.menuItem.id === item.id ? { ...o, qty: o.qty + qty } : o) };
-      return { ...tab, orders: [...tab.orders, { menuItem: item, qty }] };
+      const ordered = item.image ? { ...item, image: null } : item;
+      return { ...tab, orders: [...tab.orders, { menuItem: ordered, qty }] };
     });
     tabsRef.current = next;
     setTabs(next);
@@ -3755,11 +3846,16 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
                 return (
                   <button key={item.id} aria-label={`Add ${item.name}`} onClick={() => addToOrder(item)} disabled={dis}
                     className={`group relative text-left rounded-xl border p-3 transition-colors active:bg-primary/10 ${negativeSales ? "border-red-500/50 bg-red-950/25 ring-1 ring-red-500/40" : oos ? "border-amber-500/40 bg-amber-950/20 ring-1 ring-amber-500/30" : dis ? "border-border/50 bg-card/40 opacity-50 cursor-not-allowed" : oqty > 0 ? "border-primary/40 bg-primary/5 hover:border-primary/50 cursor-pointer" : "border-border bg-card hover:border-primary/30 hover:bg-primary/5 cursor-pointer"}`}>
+                    {item.image && (
+                      <div className="relative mb-2 h-28 rounded-lg overflow-hidden bg-[radial-gradient(ellipse_at_center,rgba(200,130,58,0.42),transparent_68%)]">
+                        <img src={item.image} alt="" className="h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.55)]" />
+                      </div>
+                    )}
                     {item.popular&&!negativeSales&&!oos&&<span className="absolute top-2.5 right-2.5 text-[9px] font-bold text-primary/80 uppercase" style={{ fontFamily: "'DM Mono', monospace" }}>HOT</span>}
                     {negativeSales&&<span className="absolute top-2.5 right-2.5 text-[9px] font-bold text-red-300 uppercase" style={{ fontFamily: "'DM Mono', monospace" }}>NEGATIVE SALES</span>}
                     {oos&&!negativeSales&&<span className="absolute top-2.5 right-2.5 text-[9px] font-bold text-amber-300 uppercase" style={{ fontFamily: "'DM Mono', monospace" }}>ZERO STOCK</span>}
-                    {oqty>0&&!negativeSales&&!oos&&<span className="absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center">{oqty}</span>}
-                    <p className="text-sm font-semibold text-foreground pr-6 leading-tight" style={{ fontFamily: "'Barlow Condensed', sans-serif", fontSize: "0.92rem" }}>{item.name}</p>
+                    {oqty>0&&!negativeSales&&!oos&&<span className={`absolute ${item.image ? "top-5 left-5" : "top-2.5 right-2.5"} w-5 h-5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center`}>{oqty}</span>}
+                    <p className={`text-sm font-semibold text-foreground leading-tight ${item.image ? "" : "pr-6"}`} style={{ fontFamily: "'Barlow Condensed', sans-serif", fontSize: "0.92rem" }}>{item.name}</p>
                     <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">{item.description}</p>
                     <div className="flex items-end justify-between mt-2">
                       <p className="text-sm font-bold text-primary tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{(config.currencies.find((currency) => currency.code === (item.currencyCode ?? config.defaultCurrencyCode))?.symbol ?? configuredCurrency.symbol)}{item.price.toFixed(2)}</p>
@@ -3794,22 +3890,21 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
               )}
               <div className="flex-1 overflow-y-auto px-3 py-2 space-y-1">
                 {activeTab.orders.length === 0 ? <div className="text-center py-10"><ShoppingBag size={26} className="text-muted-foreground/25 mx-auto mb-2" /><p className="text-xs text-muted-foreground">No items yet. Tap a product to add it.</p></div> :
-                  activeTab.orders.map((o) => (
-                    <div key={o.menuItem.id} className={`flex items-center gap-2 rounded-lg px-3 py-2 ${(() => {
-                      const tracked = menu.find((menuItem) => menuItem.id === o.menuItem.id);
-                      if (!tracked || tracked.stock === -1) return "bg-white/3 border border-white/5";
-                      const remaining = getRemainingStock(tracked, tabs);
-                      return remaining < 0 ? "bg-red-950/20 border border-red-500/25" : "bg-white/3 border border-white/5";
-                    })()}`}>
+                  activeTab.orders.map((o) => {
+                    const tracked = menu.find((menuItem) => menuItem.id === o.menuItem.id);
+                    const negative = !!tracked && tracked.stock !== -1 && getRemainingStock(tracked, tabs) < 0;
+                    return (
+                    <div key={o.menuItem.id} className={`flex items-center gap-2 rounded-lg px-3 py-2 ${negative ? "bg-red-950/20 border border-red-500/25" : "bg-white/3 border border-white/5"}`}>
                       <div className="flex-1 min-w-0"><p className="text-xs font-medium truncate">{o.menuItem.name}</p><p className="text-[10px] text-muted-foreground tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(toBase(o.menuItem.price, o.menuItem.currencyCode, config.currencies), configuredCurrency)} ea</p></div>
                       <div className="flex items-center gap-1 shrink-0">
                         <button aria-label={`Remove one ${o.menuItem.name}`} onClick={()=>changeQty(activeTab.id,o.menuItem.id,-1)} disabled={!permissions.editOrders} className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/15 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Minus size={10} /></button>
                         <span aria-label={`Quantity ${o.qty}`} className="text-xs font-bold w-4 text-center tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{o.qty}</span>
-                        <button aria-label={`Add one ${o.menuItem.name}`} onClick={()=>changeQty(activeTab.id,o.menuItem.id,1)} disabled={!permissions.editOrders || (() => { const item = menu.find((menuItem) => menuItem.id === o.menuItem.id); return !item; })()} className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/15 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Plus size={10} /></button>
+                        <button aria-label={`Add one ${o.menuItem.name}`} onClick={()=>changeQty(activeTab.id,o.menuItem.id,1)} disabled={!permissions.editOrders || !tracked} className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/15 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Plus size={10} /></button>
                       </div>
                       <span className="text-xs font-semibold min-w-14 text-right shrink-0 tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(toBase(o.menuItem.price, o.menuItem.currencyCode, config.currencies) * o.qty, configuredCurrency)}</span>
                     </div>
-                  ))}
+                    );
+                  })}
               </div>
               {activeTab.orders.some((o) => {
                 const tracked = menu.find((item) => item.id === o.menuItem.id);
