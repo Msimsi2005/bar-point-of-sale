@@ -1,5 +1,7 @@
 import { Hono } from "npm:hono";
-import { appendAudit, auditChanges, saleAudit, sealedAuditLog } from "./audit.ts";
+import { appendAudit, auditChanges, normalizeAuditLog, saleAudit, sealedAuditLog } from "./audit.ts";
+import { guardCashUps } from "./cashups.ts";
+import { permissionsOf } from "./permissions.ts";
 import { cors } from "npm:hono/cors";
 import { logger } from "npm:hono/logger";
 import { createClient as createSupabaseClient } from "jsr:@supabase/supabase-js@2.49.8";
@@ -497,29 +499,6 @@ function splitVat(grossBase: number, config: any) {
 
 const SERVER_CONFIG_KEYS = ["authVersion", "revokedJti", "processedSaleIds", "paused", "staffSessionVersion"];
 
-function rolePermissions(role: string) {
-  if (role === "owner") {
-    return { adminAccess: true, editProducts: true, editCategories: true, editPayments: true, editCurrencies: true, editVat: true, editBusiness: true, manageStaff: true, manageCustomers: true, viewSales: true, manageSystem: true, openTabs: true, editOrders: true, chargeTabs: true, useClientDisplay: true };
-  }
-  if (role === "manager") {
-    return { adminAccess: false, editProducts: true, editCategories: true, editPayments: false, editCurrencies: false, editVat: false, editBusiness: false, manageStaff: false, manageCustomers: true, viewSales: true, manageSystem: false, openTabs: true, editOrders: true, chargeTabs: true, useClientDisplay: true };
-  }
-  return { adminAccess: false, editProducts: false, editCategories: false, editPayments: false, editCurrencies: false, editVat: false, editBusiness: false, manageStaff: false, manageCustomers: false, viewSales: false, manageSystem: false, openTabs: true, editOrders: true, chargeTabs: true, useClientDisplay: true };
-}
-
-function tillOnlyPermissions() {
-  return { adminAccess: false, editProducts: false, editCategories: false, editPayments: false, editCurrencies: false, editVat: false, editBusiness: false, manageStaff: false, manageCustomers: false, viewSales: true, manageSystem: false, openTabs: true, editOrders: true, chargeTabs: true, useClientDisplay: true };
-}
-
-function permissionsOf(member: any) {
-  if (member?.pinMustChange) return tillOnlyPermissions();
-  const defaults = rolePermissions(member?.role === "owner" || member?.role === "manager" ? member.role : "bartender");
-  const raw = member?.permissions && typeof member.permissions === "object" ? member.permissions : {};
-  const next: Record<string, boolean> = {};
-  for (const key of Object.keys(defaults)) next[key] = typeof raw[key] === "boolean" ? raw[key] : defaults[key as keyof typeof defaults];
-  return next;
-}
-
 function publicStaff(staff: any[]) {
   return (staff ?? []).map((member) => {
     const { pin: _pin, ...rest } = member ?? {};
@@ -566,55 +545,6 @@ function withEndedStaffSessions(config: any, staffIds: string[]) {
   return { ...current, staffSessionVersion: versions };
 }
 
-function cashAmount(value: unknown) {
-  const number = Number(value);
-  return Math.round((Number.isFinite(number) ? number : 0) * 100) / 100;
-}
-
-function sameCompletedCashUp(saved: any, incoming: any) {
-  if (saved?.salesTotal !== incoming?.salesTotal || saved?.businessDate !== incoming?.businessDate || saved?.staffId !== incoming?.staffId) return false;
-  const fields = ["openingFloat", "cashSales", "cashIn", "cardSales", "accountSales", "otherSales", "refunds", "voids", "expenses", "removals", "expectedClosing", "actualClosing", "variance"];
-  const left = [...(saved.currencies ?? [])].sort((a, b) => String(a?.currencyCode).localeCompare(String(b?.currencyCode)));
-  const right = [...(incoming.currencies ?? [])].sort((a, b) => String(a?.currencyCode).localeCompare(String(b?.currencyCode)));
-  if (left.length !== right.length) return false;
-  return left.every((row, index) => {
-    const other = right[index];
-    return row?.currencyCode === other?.currencyCode && fields.every((field) => cashAmount(row?.[field]) === cashAmount(other?.[field]));
-  });
-}
-
-function guardCashUps(existing: any[], incoming: any[], actor?: { staffId?: string; canCloseOthers?: boolean }) {
-  for (const row of existing) {
-    if (row?.status !== "completed") continue;
-    const found = incoming.find((entry) => entry?.id === row.id);
-    if (found && !sameCompletedCashUp(row, found)) return "A completed cash-up cannot be changed.";
-  }
-  const kept = existing.map((entry) => entry?.status === "completed" ? entry : (incoming.find((row) => row?.id === entry?.id) ?? entry));
-  const ids = new Set(kept.map((entry) => entry?.id));
-  const added = [];
-  for (const row of incoming) {
-    if (!row?.id || ids.has(row.id)) continue;
-    if (!actor?.canCloseOthers && String(row.staffId ?? "") !== String(actor?.staffId ?? "")) return "You can only close your own cashier day.";
-    if (row.status === "adjustment") {
-      const original = kept.find((entry) => entry?.id === row.adjustsId && entry?.status === "completed")
-        ?? incoming.find((entry) => entry?.id === row.adjustsId && entry?.status === "completed");
-      if (!original) return "An adjustment needs the completed cash-up.";
-      if (original.businessDate !== row.businessDate || String(original.staffId) !== String(row.staffId)) return "An adjustment must stay on the same cashier and day.";
-    }
-    added.push(row);
-    ids.add(row.id);
-  }
-  const cashUps = [...kept, ...added];
-  const seen = new Set<string>();
-  for (const row of cashUps) {
-    if (row?.status !== "completed") continue;
-    const key = `${row.businessDate}|${row.staffId}`;
-    if (seen.has(key)) return "This cashier is already closed for that day.";
-    seen.add(key);
-  }
-  return cashUps;
-}
-
 function mergeConfig(existing: any, incoming: any, permissions: Record<string, boolean>, actor?: { staffId?: string; canCloseOthers?: boolean }) {
   const next = { ...(existing ?? {}) };
   if ((permissions.openTabs || permissions.editOrders || permissions.chargeTabs || permissions.useClientDisplay) && incoming?.posState) {
@@ -638,8 +568,8 @@ function mergeConfig(existing: any, incoming: any, permissions: Record<string, b
   }
   if ((permissions.viewSales || permissions.chargeTabs) && Array.isArray(incoming?.cashUps)) {
     const guarded = guardCashUps(existing?.cashUps ?? [], incoming.cashUps, actor);
-    if (typeof guarded === "string") throw new Error(guarded);
-    next.cashUps = guarded;
+    if ("error" in guarded) throw new Error(guarded.error);
+    next.cashUps = guarded.cashUps;
   }
   if (permissions.editVat) {
     if (typeof incoming?.vatEnabled === "boolean") next.vatEnabled = incoming.vatEnabled;
@@ -734,13 +664,21 @@ function toTenantSummary(row: any) {
   };
 }
 
-function toTenantResponse(row: any, sales: any[], tenantToken?: string) {
+function configForCaller(config: any, includeAudit: boolean) {
+  const source = config ?? defaultConfig();
+  if (includeAudit || !source || typeof source !== "object" || !("auditLog" in source)) return source;
+  const rest = { ...source };
+  delete rest.auditLog;
+  return rest;
+}
+
+function toTenantResponse(row: any, sales: any[], tenantToken?: string, includeAudit = false) {
   return {
     id: row.id,
     email: row.email,
     tenantToken,
     businessInfo: row.business_info ?? {},
-    config: row.config ?? defaultConfig(),
+    config: configForCaller(row.config ?? defaultConfig(), includeAudit),
     menu: row.menu ?? [],
     customers: row.customers ?? [],
     staff: publicStaff(row.staff ?? []),
@@ -1148,7 +1086,8 @@ app.get("/server/tenant/:email", async (c) => {
   if (salesError) return c.json({ error: salesError.message }, 400);
 
   const sales = (salesRows ?? []).map((row: any) => ({ ...(row.sale ?? {}), savedAt: row.saved_at }));
-  return c.json(toTenantResponse(tenant, sales));
+  const member = requireStaff(c, tenant);
+  return c.json(toTenantResponse(tenant, sales, undefined, Boolean(member && permissionsOf(member).manageSystem)));
 });
 
 async function loadTenant(supabase: any, email: string) {
@@ -1251,7 +1190,13 @@ app.post("/server/tenant/:email/staff/session", async (c) => {
     v: Number(sessionTenant.config?.authVersion ?? 0),
     sv: Number(sessionTenant.config?.staffSessionVersion?.[sessionMember.id] ?? 0),
   });
-  return c.json({ staffToken, pinIsDefault: mustChange || sessionMember.pinMustChange === true, staff: publicStaff([sessionMember])[0] });
+  const sessionPermissions = permissionsOf(sessionMember);
+  return c.json({
+    staffToken,
+    pinIsDefault: mustChange || sessionMember.pinMustChange === true,
+    staff: publicStaff([sessionMember])[0],
+    ...(sessionPermissions.manageSystem ? { auditLog: normalizeAuditLog(sessionTenant.config?.auditLog) } : {}),
+  });
 });
 
 app.post("/server/tenant/:email/logout", async (c) => {
@@ -1323,7 +1268,7 @@ app.put("/server/tenant/:email", async (c) => {
     patch.config = appendAudit(patch.config, entries);
   }
   if (endedStaffIds.length > 0) patch.config = withEndedStaffSessions(patch.config ?? existing.config ?? {}, endedStaffIds);
-  if (Object.keys(patch).length === 0) return c.json(toTenantResponse(existing, []));
+  if (Object.keys(patch).length === 0) return c.json(toTenantResponse(existing, [], undefined, Boolean(permissions.manageSystem)));
 
   let query = supabase.from("tenants").update(patch).eq("email", email);
   if (body.updatedAt) query = query.eq("updated_at", body.updatedAt);
@@ -1347,7 +1292,7 @@ app.put("/server/tenant/:email", async (c) => {
       sv: Number(versions[actorId] ?? 0),
     });
   }
-  return c.json(toTenantResponse(updated, [], refreshedToken));
+  return c.json(toTenantResponse(updated, [], refreshedToken, Boolean(permissions.manageSystem)));
 });
 
 app.patch("/server/tenant/:email/credentials", async (c) => {
@@ -1469,7 +1414,8 @@ app.patch("/server/tenant/:email/credentials", async (c) => {
     jti: crypto.randomUUID(),
     v: Number(updated.config?.authVersion ?? 0),
   });
-  return c.json(toTenantResponse(updated, [], tenantToken));
+  const savedMember = (updated.staff ?? []).find((entry: any) => entry?.id === tokenStaffId) ?? member;
+  return c.json(toTenantResponse(updated, [], tenantToken, Boolean(permissionsOf(savedMember).manageSystem)));
 });
 
 function creditDelta(action: string | undefined, baseTotal: number, accountAmountBase: number) {
@@ -1636,7 +1582,7 @@ app.post("/server/tenant/:email/sale", async (c) => {
     if (!saved.ok) return c.json({ error: saved.error }, 400);
     if (saved.duplicate) {
       auditEvent(c, "sale.charged", "ok", { saleId, duplicate: true });
-      return c.json({ ok: true, duplicate: true, menu: tenant.menu ?? [], customers: tenant.customers ?? [], config, updatedAt: tenant.updated_at ?? null });
+      return c.json({ ok: true, duplicate: true, menu: tenant.menu ?? [], customers: tenant.customers ?? [], config: configForCaller(config, Boolean(permissionsOf(member).manageSystem)), updatedAt: tenant.updated_at ?? null });
     }
 
     const processed = Array.isArray(config.processedSaleIds) ? config.processedSaleIds : [];
@@ -1661,7 +1607,7 @@ app.post("/server/tenant/:email/sale", async (c) => {
       return c.json({ error: "Sale conflict. Retry the charge." }, 409);
     }
     auditEvent(c, "sale.charged", "ok", { saleId, staffId: member.id, total: sale.total, paymentMethod: sale.paymentMethod, currencyCode: sale.currencyCode });
-    return c.json({ ok: true, sale, menu, customers, config: nextConfig, updatedAt: updated.updated_at });
+    return c.json({ ok: true, sale, menu, customers, config: configForCaller(nextConfig, Boolean(permissionsOf(member).manageSystem)), updatedAt: updated.updated_at });
   }
   return c.json({ error: "Sale conflict. Retry the charge." }, 409);
 });

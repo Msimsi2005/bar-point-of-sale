@@ -1,3 +1,4 @@
+import { guardCashUps } from "../../supabase/functions/server/cashups.ts";
 import { businessDateKey, roundMoney } from "./money";
 
 export interface TillSale {
@@ -152,6 +153,7 @@ export function summarizeCashUp(sales: TillSale[], businessDate: string, staffId
 
 export function submitCashUp(existing: CashUpRecord[], record: CashUpRecord, actor?: { staffId: string; canCloseOthers: boolean }): { cashUps: CashUpRecord[] } | { error: string } {
   if (actor && !actor.canCloseOthers && record.staffId !== actor.staffId) return { error: "You can only close your own cashier day." };
+  if (existing.some((entry) => entry.id === record.id)) return { error: "This cash-up was already saved." };
   if (record.status === "completed") {
     const clash = existing.find((entry) => entry.status === "completed" && entry.businessDate === record.businessDate && entry.staffId === record.staffId);
     if (clash) return { error: "This cashier is already closed for that day." };
@@ -167,63 +169,6 @@ export function submitCashUp(existing: CashUpRecord[], record: CashUpRecord, act
   return { cashUps: [record, ...kept.filter((entry) => entry.id !== record.id)] };
 }
 
-function sameNumber(left: number, right: number) {
-  return amount(left) === amount(right);
-}
-
-export function sameCompletedCashUp(saved: CashUpRecord, incoming: CashUpRecord) {
-  if (saved.salesTotal !== incoming.salesTotal || saved.businessDate !== incoming.businessDate || saved.staffId !== incoming.staffId) return false;
-  const left = [...saved.currencies].sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
-  const right = [...(incoming.currencies ?? [])].sort((a, b) => a.currencyCode.localeCompare(b.currencyCode));
-  if (left.length !== right.length) return false;
-  return left.every((row, index) => {
-    const other = right[index];
-    return row.currencyCode === other.currencyCode
-      && sameNumber(row.openingFloat, other.openingFloat)
-      && sameNumber(row.cashSales, other.cashSales)
-      && sameNumber(row.cashIn, other.cashIn)
-      && sameNumber(row.cardSales, other.cardSales)
-      && sameNumber(row.accountSales, other.accountSales)
-      && sameNumber(row.otherSales, other.otherSales)
-      && sameNumber(row.refunds, other.refunds)
-      && sameNumber(row.voids, other.voids)
-      && sameNumber(row.expenses, other.expenses)
-      && sameNumber(row.removals, other.removals)
-      && sameNumber(row.expectedClosing, other.expectedClosing)
-      && sameNumber(row.actualClosing, other.actualClosing)
-      && sameNumber(row.variance, other.variance);
-  });
-}
-
-export function mergeCashUps(existing: CashUpRecord[], incoming: CashUpRecord[]) {
-  const prior = Array.isArray(existing) ? existing : [];
-  const next = Array.isArray(incoming) ? incoming : [];
-  for (const row of prior) {
-    if (row.status !== "completed") continue;
-    const found = next.find((entry) => entry.id === row.id);
-    if (found && !sameCompletedCashUp(row, found)) return { error: "A completed cash-up cannot be changed." };
-  }
-  const kept = prior.map((entry) => entry.status === "completed" ? entry : (next.find((row) => row.id === entry.id) ?? entry));
-  const ids = new Set(kept.map((entry) => entry.id));
-  const added: CashUpRecord[] = [];
-  for (const row of next) {
-    if (!row?.id || ids.has(row.id)) continue;
-    if (row.status === "adjustment") {
-      const original = kept.find((entry) => entry.id === row.adjustsId && entry.status === "completed")
-        ?? next.find((entry) => entry.id === row.adjustsId && entry.status === "completed");
-      if (!original) return { error: "An adjustment needs the completed cash-up." };
-      if (original.businessDate !== row.businessDate || original.staffId !== row.staffId) return { error: "An adjustment must stay on the same cashier and day." };
-    }
-    added.push(row);
-    ids.add(row.id);
-  }
-  const cashUps = [...kept, ...added];
-  const seen = new Set<string>();
-  for (const row of cashUps) {
-    if (row.status !== "completed") continue;
-    const key = `${row.businessDate}|${row.staffId}`;
-    if (seen.has(key)) return { error: "This cashier is already closed for that day." };
-    seen.add(key);
-  }
-  return { cashUps };
+export function mergeCashUps(existing: CashUpRecord[], incoming: CashUpRecord[], actor?: { staffId?: string; canCloseOthers?: boolean }) {
+  return guardCashUps(existing, incoming, actor) as { cashUps: CashUpRecord[] } | { error: string };
 }

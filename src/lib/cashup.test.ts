@@ -135,6 +135,20 @@ describe("daily cash-up", () => {
     expect(mergeCashUps([closed], [record({ id: "c2" })])).toEqual({ error: "This cashier is already closed for that day." });
   });
 
+  it("keeps a stored adjustment when the same id comes back completed for someone else", () => {
+    const closed = record({ id: "c-ben", staffId: "ben", staffName: "Ben" });
+    const draft = record({ id: "a1", status: "adjustment", adjustsId: "c-ben", staffId: "ada", staffName: "Ada" });
+    const attack = record({ id: "a1", status: "completed", staffId: "ben", staffName: "Ben" });
+    const merged = mergeCashUps([closed, draft], [closed, attack], { staffId: "ada", canCloseOthers: false });
+    if ("error" in merged) throw new Error(merged.error);
+    expect(merged.cashUps.find((entry) => entry.id === "a1")).toMatchObject({ status: "adjustment", staffId: "ada" });
+    const own = record();
+    const flood = Array.from({ length: 6 }, (_, index) => record({ id: `n${index}`, status: "adjustment", adjustsId: "c1", staffId: "ada" }));
+    expect(mergeCashUps([own], flood, { staffId: "ada", canCloseOthers: false })).toEqual({ error: "Too many cash-ups in one save." });
+    const full = Array.from({ length: 8 }, (_, index) => record({ id: `a${index}`, status: "adjustment", adjustsId: "c1", staffId: "ada" }));
+    expect(mergeCashUps([own, ...full], [...full, record({ id: "a9", status: "adjustment", adjustsId: "c1", staffId: "ada" })], { staffId: "ada", canCloseOthers: false })).toEqual({ error: "Too many adjustments for this cash-up." });
+  });
+
   it("returns a past close by its saved day", () => {
     const older = record({ id: "old", businessDate: "2026-11-28" });
     const today = record();

@@ -1239,7 +1239,10 @@ export function StaffSelector({ tenant, onSelect, onBack }: { tenant: Tenant; on
         setChangeError("");
         return;
       }
-      onSelect(selected.id, result.staffToken);
+      onSelect(selected.id, result.staffToken, {
+        ...tenant,
+        config: { ...tenant.config, auditLog: Array.isArray(result.auditLog) ? normalizeAuditLog(result.auditLog) : [] },
+      });
     } catch {
       failPin();
     }
@@ -4334,11 +4337,13 @@ export default function App() {
         timestamp: new Date(result.sale.timestamp ?? sale.timestamp),
       }
       : sale;
+    const returnedLog = Array.isArray(result.config?.auditLog) ? normalizeAuditLog(result.config.auditLog) : null;
     setTenant({
       ...updatedTenant,
       menu: result.menu ?? updatedTenant.menu,
       customers: result.customers ?? updatedTenant.customers,
       updatedAt: result.updatedAt ?? updatedTenant.updatedAt,
+      config: returnedLog ? { ...updatedTenant.config, auditLog: returnedLog } : updatedTenant.config,
       sales: [savedSale, ...updatedTenant.sales.filter((existing) => existing.id !== savedSale.id)],
     });
   }
