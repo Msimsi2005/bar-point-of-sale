@@ -583,7 +583,7 @@ function sameCompletedCashUp(saved: any, incoming: any) {
   });
 }
 
-function guardCashUps(existing: any[], incoming: any[]) {
+function guardCashUps(existing: any[], incoming: any[], actor?: { staffId?: string; canCloseOthers?: boolean }) {
   for (const row of existing) {
     if (row?.status !== "completed") continue;
     const found = incoming.find((entry) => entry?.id === row.id);
@@ -594,10 +594,12 @@ function guardCashUps(existing: any[], incoming: any[]) {
   const added = [];
   for (const row of incoming) {
     if (!row?.id || ids.has(row.id)) continue;
+    if (!actor?.canCloseOthers && String(row.staffId ?? "") !== String(actor?.staffId ?? "")) return "You can only close your own cashier day.";
     if (row.status === "adjustment") {
-      const hasOriginal = kept.some((entry) => entry?.id === row.adjustsId && entry?.status === "completed")
-        || incoming.some((entry) => entry?.id === row.adjustsId && entry?.status === "completed");
-      if (!hasOriginal) return "An adjustment needs the completed cash-up.";
+      const original = kept.find((entry) => entry?.id === row.adjustsId && entry?.status === "completed")
+        ?? incoming.find((entry) => entry?.id === row.adjustsId && entry?.status === "completed");
+      if (!original) return "An adjustment needs the completed cash-up.";
+      if (original.businessDate !== row.businessDate || String(original.staffId) !== String(row.staffId)) return "An adjustment must stay on the same cashier and day.";
     }
     added.push(row);
     ids.add(row.id);
@@ -613,7 +615,7 @@ function guardCashUps(existing: any[], incoming: any[]) {
   return cashUps;
 }
 
-function mergeConfig(existing: any, incoming: any, permissions: Record<string, boolean>) {
+function mergeConfig(existing: any, incoming: any, permissions: Record<string, boolean>, actor?: { staffId?: string; canCloseOthers?: boolean }) {
   const next = { ...(existing ?? {}) };
   if ((permissions.openTabs || permissions.editOrders || permissions.chargeTabs || permissions.useClientDisplay) && incoming?.posState) {
     next.posState = incoming.posState;
@@ -631,10 +633,11 @@ function mergeConfig(existing: any, incoming: any, permissions: Record<string, b
       seen.add(String(row.id));
       stockMovements.push(row);
     }
+    stockMovements.sort((a, b) => String(b?.timestamp ?? "").localeCompare(String(a?.timestamp ?? "")));
     next.stockMovements = stockMovements;
   }
   if ((permissions.viewSales || permissions.chargeTabs) && Array.isArray(incoming?.cashUps)) {
-    const guarded = guardCashUps(existing?.cashUps ?? [], incoming.cashUps);
+    const guarded = guardCashUps(existing?.cashUps ?? [], incoming.cashUps, actor);
     if (typeof guarded === "string") throw new Error(guarded);
     next.cashUps = guarded;
   }
@@ -1303,7 +1306,7 @@ app.put("/server/tenant/:email", async (c) => {
   }
   if (body.config !== undefined) {
     try {
-      patch.config = mergeConfig(existing.config ?? {}, body.config, permissions);
+      patch.config = mergeConfig(existing.config ?? {}, body.config, permissions, { staffId: member.id, canCloseOthers: Boolean(permissions.viewSales) });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Save was rejected";
       auditEvent(c, "tenant.save", "denied", { reason: message, staffId: member.id });

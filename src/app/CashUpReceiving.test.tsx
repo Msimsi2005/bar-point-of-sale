@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AdminPanel, POSView } from "./App";
 
@@ -81,6 +81,8 @@ describe("cash-up and receiving screens", () => {
     expect(closed?.status).toBe("completed");
     expect(closed?.staffId).toBe("owner");
     expect(closed?.currencies[0]).toMatchObject({ cashSales: 100, expectedClosing: 150, variance: 0 });
+    fireEvent.change(screen.getByLabelText("Business date"), { target: { value: "2026-11-28" } });
+    expect(screen.getByLabelText("ZAR openingFloat")).toHaveValue("");
 
     cleanup();
     render(<POSView tenant={tenant({ config: { ...config, cashUps: saved.at(-1)?.config.cashUps } }) as never} staffId="owner" onTenantChange={() => undefined} onSalePersisted={() => undefined} onAdmin={() => undefined} onClient={() => undefined} onLogout={() => undefined} />);
@@ -105,6 +107,25 @@ describe("cash-up and receiving screens", () => {
     const receipt = saved.at(-1)?.config.stockMovements?.[0];
     expect(receipt?.supplier).toBe("Brewer");
     expect(receipt?.lines[0]).toMatchObject({ lineCost: 66, sellingPrice: 30 });
+  });
+
+  it("shows the newest receipt first when older ones were stored ahead of it", () => {
+    const older = Array.from({ length: 9 }, (_, index) => ({
+      id: `old-${index}`,
+      timestamp: `2026-01-${String(index + 1).padStart(2, "0")}T10:00:00.000Z`,
+      staffId: "owner",
+      staffName: "Ada",
+      lines: [],
+      totals: { received: 1, damaged: 0, net: 1 },
+      reference: index === 0 ? "OLD-FIRST" : `OLD-${index}`,
+      supplier: "",
+      location: "Bar",
+      status: "posted",
+    }));
+    const newest = { ...older[0], id: "new", timestamp: "2026-11-29T10:00:00.000Z", reference: "NEW-GRN" };
+    render(<AdminPanel tenant={tenant({ config: { ...config, stockMovements: [...older, newest] } }) as never} currentStaffId="owner" onTenantChange={() => undefined} onCredentialsUpdate={async () => undefined} onBack={() => undefined} />);
+    expect(screen.getByText(/NEW-GRN/)).toBeInTheDocument();
+    expect(screen.queryByText(/OLD-FIRST/)).not.toBeInTheDocument();
   });
 
   it("shows the saved audit entry to an owner", async () => {

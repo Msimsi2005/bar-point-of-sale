@@ -2741,7 +2741,7 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
     if ((entry.supplier ?? "").toLowerCase().includes(historyQuery)) return true;
     if ((entry.reference ?? "").toLowerCase().includes(historyQuery)) return true;
     return entry.lines.some((line) => line.itemName.toLowerCase().includes(historyQuery));
-  });
+  }).sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
 
   useEffect(() => {
     if (!sectionAllowed[section]) {
@@ -3886,7 +3886,7 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
           <div className="hidden md:flex items-center gap-1 text-xs text-muted-foreground border border-border rounded-lg px-3 py-1.5"><Users size={12} /> {tabs.length}</div>
           <div className="hidden sm:flex items-center gap-1 text-xs text-muted-foreground border border-border rounded-lg px-3 py-1.5" style={{ fontFamily: "'DM Mono', monospace" }}><Clock size={12} /> {fmtTime(now)}</div>
           {staff && <div className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground border border-border rounded-lg px-3 py-1.5"><User size={12} /> {staff.name.split(" ")[0]}</div>}
-          <button onClick={() => { setCashDate(businessDateKey(new Date())); setCashStaffId(staffId); setCashError(""); setAdjustingId(null); setShowCashUp(true); }} disabled={!permissions.chargeTabs && !permissions.viewSales} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Wallet size={12} /> Cash-up</button>
+          <button onClick={() => { setCashDate(businessDateKey(new Date())); setCashStaffId(staffId); setCashCounts({}); setCashError(""); setAdjustingId(null); setShowCashUp(true); }} disabled={!permissions.chargeTabs && !permissions.viewSales} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Wallet size={12} /> Cash-up</button>
           <button onClick={onClient} disabled={!permissions.useClientDisplay} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Monitor size={12} /></button>
           <button onClick={onAdmin} disabled={!permissions.adminAccess} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Settings size={12} /></button>
           <button onClick={onLogout} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-red-400 hover:border-red-900/30 transition-colors"><LogOut size={12} /></button>
@@ -4024,7 +4024,8 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
           accountAmount: sale.accountAmount,
           voided: sale.voided,
         }));
-        const daySales = tillSales.filter((sale) => businessDateKey(sale.timestamp instanceof Date ? sale.timestamp : new Date(sale.timestamp)) === cashDate && sale.staffId === cashStaffId);
+        const cashierId = permissions.viewSales ? cashStaffId : staffId;
+        const daySales = tillSales.filter((sale) => businessDateKey(sale.timestamp instanceof Date ? sale.timestamp : new Date(sale.timestamp)) === cashDate && sale.staffId === cashierId);
         const codes = Array.from(new Set([configuredCurrency.code, ...daySales.map((sale) => sale.currencyCode || "ZAR")]));
         const counts = codes.map((currencyCode) => ({
           currencyCode,
@@ -4033,8 +4034,8 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
           removals: Math.max(0, Number(cashCounts[currencyCode]?.removals) || 0),
           actualClosing: Math.max(0, Number(cashCounts[currencyCode]?.actualClosing) || 0),
         }));
-        const summary = summarizeCashUp(tillSales, cashDate, cashStaffId, counts);
-        const saved = (config.cashUps ?? []).find((entry) => entry.status === "completed" && entry.businessDate === cashDate && entry.staffId === cashStaffId);
+        const summary = summarizeCashUp(tillSales, cashDate, cashierId, counts);
+        const saved = (config.cashUps ?? []).find((entry) => entry.status === "completed" && entry.businessDate === cashDate && entry.staffId === cashierId);
         const history = (config.cashUps ?? []).filter((entry) => entry.businessDate === cashDate);
         const shown = saved && !adjustingId ? saved.currencies : summary.currencies;
         const money = (code: string, value: number) => `${config.currencies.find((currency) => currency.code === code)?.symbol ?? ""}${value.toFixed(2)}`;
@@ -4045,20 +4046,21 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
           const record: CashUpRecord = {
             id: uid(),
             businessDate: cashDate,
-            staffId: cashStaffId,
-            staffName: tenant.staff.find((member) => member.id === cashStaffId)?.name ?? cashStaffId,
+            staffId: cashierId,
+            staffName: tenant.staff.find((member) => member.id === cashierId)?.name ?? cashierId,
             status: adjustingId ? "adjustment" : "completed",
             adjustsId: adjustingId ?? undefined,
             createdAt: new Date().toISOString(),
             salesTotal: summary.salesTotal,
             currencies: summary.currencies,
           };
-          const result = submitCashUp(config.cashUps ?? [], record);
+          const result = submitCashUp(config.cashUps ?? [], record, { staffId, canCloseOthers: permissions.viewSales });
           if ("error" in result) {
             setCashError(result.error);
             return;
           }
           onTenantChange({ ...tenant, config: { ...config, cashUps: result.cashUps } });
+          setCashCounts({});
           setCashError("");
           setAdjustingId(null);
         };
@@ -4070,8 +4072,8 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
                 <button onClick={() => setShowCashUp(false)} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
-                <input type="date" aria-label="Business date" value={cashDate} onChange={(event) => { setCashDate(event.target.value); setAdjustingId(null); setCashError(""); }} className="rounded-lg bg-white/5 border border-border px-3 py-2 text-sm" />
-                <select aria-label="Cashier" value={cashStaffId} onChange={(event) => { setCashStaffId(event.target.value); setAdjustingId(null); setCashError(""); }} disabled={!permissions.viewSales} className="rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm">
+                <input type="date" aria-label="Business date" value={cashDate} onChange={(event) => { setCashDate(event.target.value); setCashCounts({}); setAdjustingId(null); setCashError(""); }} className="rounded-lg bg-white/5 border border-border px-3 py-2 text-sm" />
+                <select aria-label="Cashier" value={cashierId} onChange={(event) => { setCashStaffId(event.target.value); setCashCounts({}); setAdjustingId(null); setCashError(""); }} disabled={!permissions.viewSales} className="rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm">
                   {(permissions.viewSales ? tenant.staff : tenant.staff.filter((member) => member.id === staffId)).map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
                 </select>
               </div>

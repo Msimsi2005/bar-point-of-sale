@@ -150,7 +150,8 @@ export function summarizeCashUp(sales: TillSale[], businessDate: string, staffId
   return { currencies, salesTotal };
 }
 
-export function submitCashUp(existing: CashUpRecord[], record: CashUpRecord): { cashUps: CashUpRecord[] } | { error: string } {
+export function submitCashUp(existing: CashUpRecord[], record: CashUpRecord, actor?: { staffId: string; canCloseOthers: boolean }): { cashUps: CashUpRecord[] } | { error: string } {
+  if (actor && !actor.canCloseOthers && record.staffId !== actor.staffId) return { error: "You can only close your own cashier day." };
   if (record.status === "completed") {
     const clash = existing.find((entry) => entry.status === "completed" && entry.businessDate === record.businessDate && entry.staffId === record.staffId);
     if (clash) return { error: "This cashier is already closed for that day." };
@@ -208,9 +209,10 @@ export function mergeCashUps(existing: CashUpRecord[], incoming: CashUpRecord[])
   for (const row of next) {
     if (!row?.id || ids.has(row.id)) continue;
     if (row.status === "adjustment") {
-      const hasOriginal = kept.some((entry) => entry.id === row.adjustsId && entry.status === "completed")
-        || next.some((entry) => entry.id === row.adjustsId && entry.status === "completed");
-      if (!hasOriginal) return { error: "An adjustment needs the completed cash-up." };
+      const original = kept.find((entry) => entry.id === row.adjustsId && entry.status === "completed")
+        ?? next.find((entry) => entry.id === row.adjustsId && entry.status === "completed");
+      if (!original) return { error: "An adjustment needs the completed cash-up." };
+      if (original.businessDate !== row.businessDate || original.staffId !== row.staffId) return { error: "An adjustment must stay on the same cashier and day." };
     }
     added.push(row);
     ids.add(row.id);

@@ -99,6 +99,17 @@ describe("daily cash-up", () => {
     expect(over.currencies[0].variance).toBe(10);
   });
 
+  it("lets a cashier close only their own day", () => {
+    const other = record({ id: "c2", staffId: "ben", staffName: "Ben" });
+    expect(submitCashUp([], other, { staffId: "ada", canCloseOthers: false })).toEqual({ error: "You can only close your own cashier day." });
+    const own = submitCashUp([], record(), { staffId: "ada", canCloseOthers: false });
+    if ("error" in own) throw new Error(own.error);
+    expect(own.cashUps[0].staffId).toBe("ada");
+    const manager = submitCashUp([], other, { staffId: "ada", canCloseOthers: true });
+    if ("error" in manager) throw new Error(manager.error);
+    expect(manager.cashUps[0].staffId).toBe("ben");
+  });
+
   it("rejects a second close and keeps the first figures", () => {
     const closed = record({ currencies: [{ currencyCode: "ZAR", openingFloat: 0, cashSales: 100, cashIn: 0, cardSales: 0, accountSales: 0, otherSales: 0, refunds: 0, voids: 0, expenses: 0, removals: 0, expectedClosing: 100, actualClosing: 100, variance: 0 }] });
     expect(submitCashUp([closed], record({ id: "c2" }))).toEqual({ error: "This cashier is already closed for that day." });
