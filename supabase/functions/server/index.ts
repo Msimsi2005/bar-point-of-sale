@@ -1491,7 +1491,7 @@ app.post("/server/tenant/:email/sale", async (c) => {
 
     if (existingSale) {
       auditEvent(c, "sale.charged", "ok", { saleId, duplicate: true });
-      return c.json({ ok: true, duplicate: true, menu: tenant.menu ?? [], customers: tenant.customers ?? [], config: tenant.config ?? {}, updatedAt: tenant.updated_at ?? null });
+      return c.json({ ok: true, duplicate: true, menu: tenant.menu ?? [], customers: tenant.customers ?? [], config: configForCaller(tenant.config ?? {}, Boolean(permissionsOf(member).manageSystem)), updatedAt: tenant.updated_at ?? null });
     }
 
     const config = tenant.config ?? {};
