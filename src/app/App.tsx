@@ -9,6 +9,8 @@ import { API_BASE } from "../lib/supabase";
 import { businessDateKey, businessMonthKey, customerCreditDelta, fromBase, splitVat, toBase } from "../lib/money";
 import { summarizeCashUp, submitCashUp, type CashUpRecord } from "../lib/cashup";
 import { normalizeAuditLog, type AuditEntry } from "../lib/audit";
+import { createClickLock, publicError, reuseSaleId } from "../lib/feedback";
+import { TillPhoto, useOnline } from "./Feedback";
 import { postReceipt } from "../lib/receiving";
 import { cartAddedMessage } from "../lib/cartNotice";
 import { prepareProductImage } from "../lib/productImage";
@@ -1347,12 +1349,16 @@ export function StaffSelector({ tenant, onSelect, onBack }: { tenant: Tenant; on
 function ReceiptModal({ sale, businessInfo, receiptTemplate, staffName, printers, defaultPrinterId, onClose }: { sale: SaleRecord; businessInfo: BusinessInfo; receiptTemplate: ReceiptTemplate; staffName: string; printers: HardwareDevice[]; defaultPrinterId?: string; onClose: () => void; }) {
   const printRef = useRef<HTMLDivElement>(null);
   const [printError, setPrintError] = useState("");
+  const [printing, setPrinting] = useState(false);
   const printer = printers.find((device) => device.id === defaultPrinterId && device.enabled);
   const fx = sale.total > 0 ? sale.totalConverted / sale.total : (sale.rateSnapshot ?? 1);
   const tenderText = (base: number) => `${sale.currencySymbol}${(base * fx).toFixed(2)}`;
 
   function handlePrint() {
+    if (printing) return;
+    setPrinting(true);
     setPrintError("");
+    window.setTimeout(() => setPrinting(false), 600);
     const logo = receiptTemplate.showLogo && businessInfo.logo
       ? `<img src="${businessInfo.logo}" style="height:40px;display:block;margin:0 auto 8px;" />`
       : "";
@@ -1474,7 +1480,7 @@ function ReceiptModal({ sale, businessInfo, receiptTemplate, staffName, printers
           {printError && <p className="mt-3 text-xs text-amber-300">{printError}</p>}
         </div>
         <div className="px-5 pb-5 pt-3 border-t border-amber-900/20 flex gap-2 shrink-0">
-          <button onClick={handlePrint} className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground py-3 text-sm font-bold hover:opacity-90" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}><Printer size={14} /> {printer ? `PRINT ${printer.name}` : "PRINT RECEIPT"}</button>
+          <button onClick={handlePrint} disabled={printing} aria-busy={printing} className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground py-3 text-sm font-bold hover:opacity-90 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}><Printer size={14} /> {printing ? "Opening print…" : printer ? `PRINT ${printer.name}` : "PRINT RECEIPT"}</button>
           <button onClick={onClose} className="flex-1 rounded-xl border border-border text-muted-foreground py-3 text-sm hover:text-foreground hover:bg-white/5 transition-colors">Skip</button>
         </div>
       </div>
@@ -1496,6 +1502,8 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
   const [selectedCustomerId, setSelectedCustomerId] = useState(tab.customerId ?? "");
   const [charging, setCharging] = useState(false);
   const [chargeError, setChargeError] = useState("");
+  const saleIdRef = useRef<string | null>(null);
+  const chargeLock = useRef(createClickLock());
   const accountAmountInputId = "payment-account-amount";
   const cashTenderedInputId = "payment-cash-tendered";
   const checkoutCreditorId = "checkout-creditor-select";
@@ -1533,7 +1541,7 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
   const canCharge = methodAllowed && hasValidModeAmount && (!needsCreditor || hasLinkedCreditor) && (!isCash || isOnAccount || cashAmount >= saleAmount);
 
   async function handleCharge() {
-    if (charging || (needsCreditor && !hasLinkedCreditor)) return;
+    if (charging || (needsCreditor && !hasLinkedCreditor) || !chargeLock.current.claim()) return;
     const paymentLabel = isOnAccount
       ? "On Account"
       : enabledMethods.find((m) => m.id === method)?.name ?? method;
@@ -1544,8 +1552,10 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
         : isDeposit
           ? "deposit"
           : "purchase";
+    const saleId = reuseSaleId(saleIdRef.current, crypto.randomUUID());
+    saleIdRef.current = saleId;
     const sale: SaleRecord = {
-      id: crypto.randomUUID(),
+      id: saleId,
       tabName: tab.name,
       items: isSettlement || isDeposit ? [] : tab.orders.map((order) => ({
         ...order,
@@ -1572,7 +1582,8 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
     try {
       await onComplete(sale);
     } catch (error: unknown) {
-      setChargeError(error instanceof Error ? error.message : "The sale was not saved.");
+      chargeLock.current.release();
+      setChargeError(publicError(error, "The sale was not saved.", navigator.onLine));
       setCharging(false);
     }
   }
@@ -1700,8 +1711,8 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
         </div>
         <div className="px-6 pb-6 pt-2 shrink-0">
           {chargeError && <p className="text-xs text-red-300">{chargeError}</p>}
-          <button onClick={handleCharge} disabled={!canCharge || charging} aria-busy={charging} className="w-full rounded-xl bg-primary text-primary-foreground py-4 font-bold tracking-widest transition-colors hover:opacity-90 active:opacity-80 disabled:opacity-30 disabled:cursor-not-allowed" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>
-            {isOnAccount
+          <button onClick={handleCharge} disabled={!canCharge || charging} aria-busy={charging} className="w-full rounded-xl bg-primary text-primary-foreground py-4 font-bold tracking-widest transition-colors hover:opacity-90 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-30 disabled:cursor-not-allowed" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>
+            {charging ? "CHARGING…" : isOnAccount
               ? `POST ${fmt(total, currency)} TO ACCOUNT`
               : isSettlement
                 ? `SETTLE ${currency.symbol}${accountAmount.toFixed(2)}`
@@ -2014,7 +2025,10 @@ export function SalesSection({ sales, currency: displayCurrency, staff = [], men
     const reportLabel = periodLabel;
     const cashierLabel = selectedCashier === "all" ? "All Cashiers" : (staffNameById.get(selectedCashier) ?? selectedCashier);
     const popup = window.open("", "_blank", "noopener,noreferrer,width=960,height=760");
-    if (!popup) return;
+    if (!popup) {
+      toast.error("The report window was blocked. Allow popups and try again.");
+      return;
+    }
 
     const rows = sorted.map((sale) => {
       const items = sale.items.map((item) => `${item.qty}x ${escapeHtml(item.menuItem.name)}`).join(", ");
@@ -3702,12 +3716,21 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
   const [cashStaffId, setCashStaffId] = useState(staffId);
   const [cashCounts, setCashCounts] = useState<Record<string, { openingFloat: string; expenses: string; removals: string; actualClosing: string }>>({});
   const [cashError, setCashError] = useState("");
+  const [cashClosing, setCashClosing] = useState(false);
+  const cashLock = useRef(createClickLock());
+  const online = useOnline();
   const [adjustingId, setAdjustingId] = useState<string | null>(null);
   const [pendingSale, setPendingSale] = useState<SaleRecord | null>(null);
   const [scanValue, setScanValue] = useState("");
   const [now, setNow] = useState(new Date());
   const tenantRef = useRef(tenant);
   useEffect(() => { const id = setInterval(() => setNow(new Date()), 30000); return () => clearInterval(id); }, []);
+  useEffect(() => {
+    if (!showCashUp) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previous; };
+  }, [showCashUp]);
 
   useEffect(() => {
     tenantRef.current = tenant;
@@ -3889,7 +3912,8 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
           <div className="hidden md:flex items-center gap-1 text-xs text-muted-foreground border border-border rounded-lg px-3 py-1.5"><Users size={12} /> {tabs.length}</div>
           <div className="hidden sm:flex items-center gap-1 text-xs text-muted-foreground border border-border rounded-lg px-3 py-1.5" style={{ fontFamily: "'DM Mono', monospace" }}><Clock size={12} /> {fmtTime(now)}</div>
           {staff && <div className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground border border-border rounded-lg px-3 py-1.5"><User size={12} /> {staff.name.split(" ")[0]}</div>}
-          <button onClick={() => { setCashDate(businessDateKey(new Date())); setCashStaffId(staffId); setCashCounts({}); setCashError(""); setAdjustingId(null); setShowCashUp(true); }} disabled={!permissions.chargeTabs && !permissions.viewSales} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Wallet size={12} /> Cash-up</button>
+          {!online && <div role="status" className="flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3 py-1.5 text-xs text-amber-200">Offline</div>}
+          <button onClick={() => { setCashDate(businessDateKey(new Date())); setCashStaffId(staffId); setCashCounts({}); cashLock.current.release(); setCashClosing(false); setCashError(""); setAdjustingId(null); setShowCashUp(true); }} disabled={!permissions.chargeTabs && !permissions.viewSales} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Wallet size={12} /> Cash-up</button>
           <button onClick={onClient} disabled={!permissions.useClientDisplay} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Monitor size={12} /></button>
           <button onClick={onAdmin} disabled={!permissions.adminAccess} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Settings size={12} /></button>
           <button onClick={onLogout} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-red-400 hover:border-red-900/30 transition-colors"><LogOut size={12} /></button>
@@ -3931,7 +3955,7 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
                     className={`group relative text-left rounded-xl border p-3 transition-colors active:bg-primary/10 ${negativeSales ? "border-red-500/50 bg-red-950/25 ring-1 ring-red-500/40" : oos ? "border-amber-500/40 bg-amber-950/20 ring-1 ring-amber-500/30" : dis ? "border-border/50 bg-card/40 opacity-50 cursor-not-allowed" : oqty > 0 ? "border-primary/40 bg-primary/5 hover:border-primary/50 cursor-pointer" : "border-border bg-card hover:border-primary/30 hover:bg-primary/5 cursor-pointer"}`}>
                     {item.image && (
                       <div className="relative mb-2 h-28 rounded-lg overflow-hidden bg-[radial-gradient(ellipse_at_center,rgba(200,130,58,0.42),transparent_68%)]">
-                        <img src={item.image} alt="" className="h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.55)]" />
+                        <TillPhoto src={item.image} className="h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.55)]" />
                       </div>
                     )}
                     {item.popular&&!negativeSales&&!oos&&<span className="absolute top-2.5 right-2.5 text-[9px] font-bold text-primary/80 uppercase" style={{ fontFamily: "'DM Mono', monospace" }}>HOT</span>}
@@ -4046,6 +4070,8 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
           setCashCounts((current) => ({ ...current, [code]: { openingFloat: "", expenses: "", removals: "", actualClosing: "", ...current[code], [field]: value } }));
         };
         const closeDay = () => {
+          if (cashClosing || !cashLock.current.claim()) return;
+          setCashClosing(true);
           const record: CashUpRecord = {
             id: uid(),
             businessDate: cashDate,
@@ -4059,6 +4085,8 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
           };
           const result = submitCashUp(config.cashUps ?? [], record, { staffId, canCloseOthers: permissions.viewSales });
           if ("error" in result) {
+            cashLock.current.release();
+            setCashClosing(false);
             setCashError(result.error);
             return;
           }
@@ -4066,17 +4094,26 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
           setCashCounts({});
           setCashError("");
           setAdjustingId(null);
+          toast.success("Cash-up saved");
+        };
+        const requestCloseCashUp = () => {
+          const dirty = Object.values(cashCounts).some((row) => {
+            const count = row as { openingFloat?: string; expenses?: string; removals?: string; actualClosing?: string };
+            return count.openingFloat || count.expenses || count.removals || count.actualClosing;
+          });
+          if (dirty && !window.confirm("Close without saving this cash-up?")) return;
+          setShowCashUp(false);
         };
         return (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4">
-            <div className="w-full sm:max-w-3xl max-h-[100vh] sm:max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-border bg-[#161210] p-4 sm:p-5">
+            <div autoFocus tabIndex={-1} onKeyDown={(event) => { if (event.key === "Escape") requestCloseCashUp(); }} className="w-full sm:max-w-3xl max-h-[100vh] sm:max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-border bg-[#161210] p-4 sm:p-5 outline-none">
               <div className="flex items-center justify-between gap-3 mb-4">
                 <h2 className="text-xl font-bold" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>Daily cash-up</h2>
-                <button onClick={() => setShowCashUp(false)} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
+                <button onClick={requestCloseCashUp} className="text-muted-foreground hover:text-foreground" aria-label="Close cash-up"><X size={18} /></button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
-                <input type="date" aria-label="Business date" value={cashDate} onChange={(event) => { setCashDate(event.target.value); setCashCounts({}); setAdjustingId(null); setCashError(""); }} className="rounded-lg bg-white/5 border border-border px-3 py-2 text-sm" />
-                <select aria-label="Cashier" value={cashierId} onChange={(event) => { setCashStaffId(event.target.value); setCashCounts({}); setAdjustingId(null); setCashError(""); }} disabled={!permissions.viewSales} className="rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm">
+                <input type="date" aria-label="Business date" value={cashDate} onChange={(event) => { setCashDate(event.target.value); setCashCounts({}); cashLock.current.release(); setCashClosing(false); setAdjustingId(null); setCashError(""); }} className="rounded-lg bg-white/5 border border-border px-3 py-2 text-sm" />
+                <select aria-label="Cashier" value={cashierId} onChange={(event) => { setCashStaffId(event.target.value); setCashCounts({}); cashLock.current.release(); setCashClosing(false); setAdjustingId(null); setCashError(""); }} disabled={!permissions.viewSales} className="rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm">
                   {(permissions.viewSales ? tenant.staff : tenant.staff.filter((member) => member.id === staffId)).map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
                 </select>
               </div>
@@ -4112,7 +4149,7 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
               ))}
               {cashError && <p className="text-sm text-red-300 mb-3">{cashError}</p>}
               <div className="flex flex-wrap gap-2 mb-4">
-                {saved && !adjustingId ? <button onClick={() => setAdjustingId(saved.id)} className="rounded-lg border border-border px-4 py-2 text-sm">Adjust</button> : <button onClick={closeDay} className="rounded-lg bg-primary text-primary-foreground px-4 py-2 text-sm font-semibold">{adjustingId ? "Save adjustment" : "Close cashier"}</button>}
+                {saved && !adjustingId ? <button onClick={() => { cashLock.current.release(); setCashClosing(false); setAdjustingId(saved.id); }} className="rounded-lg border border-border px-4 py-2 text-sm hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">Adjust</button> : <button onClick={closeDay} disabled={cashClosing} aria-busy={cashClosing} className="rounded-lg bg-primary text-primary-foreground px-4 py-2 text-sm font-semibold hover:opacity-90 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60">{cashClosing ? "Saving…" : adjustingId ? "Save adjustment" : "Close cashier"}</button>}
               </div>
               <p className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2" style={{ fontFamily: "'DM Mono', monospace" }}>Transactions</p>
               <div className="space-y-1 mb-4 max-h-40 overflow-y-auto">
@@ -4208,13 +4245,18 @@ export default function App() {
       });
     }).catch(async (error: unknown) => {
       const status = (error as { status?: number })?.status;
-      if (status !== 409) return;
-      try {
-        const fresh = await apiGetTenant(snapshot.email, tenantToken);
-        setTenant(rowToTenant(fresh));
-      } catch {
-        console.error(error);
+      console.error("tenant save failed", status ?? "network");
+      if (status === 409) {
+        toast.message("The till reloaded the latest save.");
+        try {
+          const fresh = await apiGetTenant(snapshot.email, tenantToken);
+          setTenant(rowToTenant(fresh));
+        } catch {
+          toast.error(publicError(error, "The save did not reach the server.", navigator.onLine));
+        }
+        return;
       }
+      toast.error(publicError(error, "The save did not reach the server.", navigator.onLine));
     });
   }, [tenantToken]);
 

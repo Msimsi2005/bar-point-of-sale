@@ -102,6 +102,25 @@ describe("PaymentModal", () => {
     randomUuid.mockRestore();
   });
 
+  it("retries a failed charge with the same sale id", async () => {
+    const user = userEvent.setup();
+    const onComplete = vi.fn()
+      .mockRejectedValueOnce(new Error("The server did not answer."))
+      .mockResolvedValueOnce(undefined);
+    const randomUuid = vi.spyOn(crypto, "randomUUID")
+      .mockReturnValueOnce("sale-uuid-a")
+      .mockReturnValueOnce("sale-uuid-b");
+
+    render(<PaymentModal tab={tab as never} tenant={tenant as never} staffId="staff-1" onClose={() => {}} onComplete={onComplete} />);
+    await user.type(screen.getByPlaceholderText("R0.00"), "115");
+    await user.click(screen.getByRole("button", { name: "COMPLETE CASH PAYMENT" }));
+    expect(await screen.findByText("The server did not answer.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "COMPLETE CASH PAYMENT" }));
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(2));
+    expect(onComplete.mock.calls[1][0].id).toBe("sale-uuid-a");
+    randomUuid.mockRestore();
+  });
+
   it("allows card checkout without a cash amount", async () => {
     const user = userEvent.setup();
     const onComplete = vi.fn();
