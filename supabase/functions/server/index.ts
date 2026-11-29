@@ -1,4 +1,5 @@
 import { Hono } from "npm:hono";
+import { appendAudit, auditChanges, saleAudit, sealedAuditLog } from "./audit.ts";
 import { cors } from "npm:hono/cors";
 import { logger } from "npm:hono/logger";
 import { createClient as createSupabaseClient } from "jsr:@supabase/supabase-js@2.49.8";
@@ -653,6 +654,7 @@ function mergeConfig(existing: any, incoming: any, permissions: Record<string, b
       if (incoming?.[key] !== undefined) next[key] = incoming[key];
     }
   }
+  next.auditLog = sealedAuditLog(existing?.auditLog, incoming?.auditLog);
   for (const key of SERVER_CONFIG_KEYS) next[key] = existing?.[key];
   return next;
 }
@@ -1269,7 +1271,10 @@ app.post("/server/tenant/:email/logout", async (c) => {
       lastError = updateError.message;
       continue;
     }
-    if (saved) return c.json({ ok: true });
+    if (saved) {
+      auditEvent(c, "session.ended", "ok", { staffId: auth.staffId ?? "" });
+      return c.json({ ok: true });
+    }
   }
   return c.json({ error: lastError }, 500);
 });
@@ -1300,8 +1305,19 @@ app.put("/server/tenant/:email", async (c) => {
     try {
       patch.config = mergeConfig(existing.config ?? {}, body.config, permissions);
     } catch (error) {
-      return c.json({ error: error instanceof Error ? error.message : "Save was rejected" }, 409);
+      const message = error instanceof Error ? error.message : "Save was rejected";
+      auditEvent(c, "tenant.save", "denied", { reason: message, staffId: member.id });
+      return c.json({ error: message }, 409);
     }
+  }
+  if (patch.config) {
+    const entries = auditChanges(
+      { cashUps: existing.config?.cashUps, stockMovements: existing.config?.stockMovements, menu: existing.menu, customers: existing.customers, staff: existing.staff },
+      { cashUps: patch.config.cashUps, stockMovements: patch.config.stockMovements, menu: patch.menu ?? existing.menu, customers: patch.customers ?? existing.customers, staff: patch.staff ?? existing.staff },
+      { staffId: String(member.id ?? ""), staffName: String(member.name ?? "Staff") },
+      new Date().toISOString(),
+    );
+    patch.config = appendAudit(patch.config, entries);
   }
   if (endedStaffIds.length > 0) patch.config = withEndedStaffSessions(patch.config ?? existing.config ?? {}, endedStaffIds);
   if (Object.keys(patch).length === 0) return c.json(toTenantResponse(existing, []));
@@ -1408,6 +1424,16 @@ app.patch("/server/tenant/:email/credentials", async (c) => {
     let config = { ...(current.config ?? {}) };
     if (nextPasswordHash || updates.email) config = { ...config, authVersion: Number(config.authVersion ?? 0) + 1 };
     if (pinStaffId) config = withEndedStaffSessions(config, [pinStaffId]);
+    const at = new Date().toISOString();
+    const actorName = String(member.name ?? "Staff");
+    const credentialNotes = [];
+    if (pinStaffId) {
+      const person = (Array.isArray(current.staff) ? current.staff : []).find((entry: any) => entry?.id === pinStaffId);
+      credentialNotes.push({ id: `audit-pin-${pinStaffId}-${at}`, at, staffId: String(member.id ?? ""), staffName: actorName, action: "staff.pin", summary: `${actorName} changed the PIN for ${person?.name ?? "a staff member"}.`, ref: pinStaffId });
+    }
+    if (nextPasswordHash) credentialNotes.push({ id: `audit-password-${at}`, at, staffId: String(member.id ?? ""), staffName: actorName, action: "credentials.password", summary: `${actorName} changed the venue login password.` });
+    if (updates.email) credentialNotes.push({ id: `audit-email-${at}`, at, staffId: String(member.id ?? ""), staffName: actorName, action: "credentials.email", summary: `${actorName} changed the venue login email.` });
+    if (credentialNotes.length > 0) config = appendAudit(config, credentialNotes);
     nextUpdates.config = config;
     let query = supabase.from("tenants").update(nextUpdates).eq("email", email);
     if (current.updated_at) query = query.eq("updated_at", current.updated_at);
@@ -1424,6 +1450,7 @@ app.patch("/server/tenant/:email/credentials", async (c) => {
     }
     if (saved) {
       updated = saved;
+      auditEvent(c, "credentials.changed", "ok", { staffId: member.id, pin: Boolean(pinStaffId), password: Boolean(nextPasswordHash), email: Boolean(updates.email) });
       break;
     }
   }
@@ -1508,9 +1535,13 @@ app.post("/server/tenant/:email/sale", async (c) => {
     if (!tenant) return c.json({ error: "Not found" }, 404);
     const member = requireStaff(c, tenant);
     if (!member) return c.json({ error: "Staff sign-in required" }, 403);
-    if (!permissionsOf(member).chargeTabs) return c.json({ error: "Not allowed" }, 403);
+    if (!permissionsOf(member).chargeTabs) {
+      auditEvent(c, "sale.charged", "denied", { reason: "not_allowed", staffId: member.id });
+      return c.json({ error: "Not allowed" }, 403);
+    }
 
     if (existingSale) {
+      auditEvent(c, "sale.charged", "ok", { saleId, duplicate: true });
       return c.json({ ok: true, duplicate: true, menu: tenant.menu ?? [], customers: tenant.customers ?? [], config: tenant.config ?? {}, updatedAt: tenant.updated_at ?? null });
     }
 
@@ -1533,7 +1564,10 @@ app.post("/server/tenant/:email/sale", async (c) => {
       if (!product) return c.json({ error: "Unknown product" }, 400);
       const stock = Number(product.stock);
       const tracked = Number.isFinite(stock) && stock !== -1;
-      if (tracked && stock < qty) return c.json({ error: `${product.name} does not have enough stock` }, 409);
+      if (tracked && stock < qty) {
+        auditEvent(c, "sale.charged", "denied", { reason: "stock", productId: product.id, staffId: member.id });
+        return c.json({ error: `${product.name} does not have enough stock` }, 409);
+      }
       const baseUnit = toBase(Number(product.price) || 0, product.currencyCode, currencies);
       grossBase += baseUnit * qty;
       priced.push({
@@ -1598,11 +1632,15 @@ app.post("/server/tenant/:email/sale", async (c) => {
     const saved = await insertSaleRow(supabase, { id: saleId, tenant_email: email, sale }, sale);
     if (!saved.ok) return c.json({ error: saved.error }, 400);
     if (saved.duplicate) {
+      auditEvent(c, "sale.charged", "ok", { saleId, duplicate: true });
       return c.json({ ok: true, duplicate: true, menu: tenant.menu ?? [], customers: tenant.customers ?? [], config, updatedAt: tenant.updated_at ?? null });
     }
 
     const processed = Array.isArray(config.processedSaleIds) ? config.processedSaleIds : [];
-    const nextConfig = { ...config, processedSaleIds: [...processed, saleId].slice(-200) };
+    const nextConfig = appendAudit(
+      { ...config, processedSaleIds: [...processed, saleId].slice(-200) },
+      [saleAudit(sale, { staffId: String(member.id ?? ""), staffName: String(member.name ?? "Staff") }, new Date().toISOString())],
+    );
     const { data: updated, error: updateError } = await supabase
       .from("tenants")
       .update({ menu, customers, config: nextConfig })
@@ -1619,6 +1657,7 @@ app.post("/server/tenant/:email/sale", async (c) => {
       if (attempt < 2) continue;
       return c.json({ error: "Sale conflict. Retry the charge." }, 409);
     }
+    auditEvent(c, "sale.charged", "ok", { saleId, staffId: member.id, total: sale.total, paymentMethod: sale.paymentMethod, currencyCode: sale.currencyCode });
     return c.json({ ok: true, sale, menu, customers, config: nextConfig, updatedAt: updated.updated_at });
   }
   return c.json({ error: "Sale conflict. Retry the charge." }, 409);

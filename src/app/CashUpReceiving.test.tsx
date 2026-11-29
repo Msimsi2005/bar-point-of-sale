@@ -35,7 +35,8 @@ const config = {
   printers: [],
   scanners: [],
   stockMovements: [],
-  cashUps: [],
+    cashUps: [],
+    auditLog: [{ id: "audit-cashup-c1", at: "2026-11-29T18:00:00.000Z", staffId: "owner", staffName: "Ada", action: "cashup.closed", summary: "Ada closed 2026-11-29. Variance ZAR -10.00." }],
   posState: { tabs: [{ id: "t1", name: "Bar", orders: [], opened: "2026-11-29T08:00:00.000Z" }], activeTabId: "t1" },
   receiptTemplate: { headerLine1: "", headerLine2: "", footerLine: "", showLogo: false, showAddress: false, showPhone: false, showVatNumber: false, showTabName: true, showPaymentMethod: true },
 };
@@ -104,5 +105,12 @@ describe("cash-up and receiving screens", () => {
     const receipt = saved.at(-1)?.config.stockMovements?.[0];
     expect(receipt?.supplier).toBe("Brewer");
     expect(receipt?.lines[0]).toMatchObject({ lineCost: 66, sellingPrice: 30 });
+  });
+
+  it("shows the saved audit entry to an owner", async () => {
+    const user = userEvent.setup();
+    render(<AdminPanel tenant={tenant() as never} currentStaffId="owner" onTenantChange={() => undefined} onCredentialsUpdate={async () => undefined} onBack={() => undefined} />);
+    await user.click(screen.getByRole("button", { name: "System" }));
+    expect(screen.getByText("Ada closed 2026-11-29. Variance ZAR -10.00.")).toBeInTheDocument();
   });
 });

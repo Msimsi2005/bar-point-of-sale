@@ -8,6 +8,7 @@ import {
 import { API_BASE } from "../lib/supabase";
 import { businessDateKey, businessMonthKey, customerCreditDelta, fromBase, splitVat, toBase } from "../lib/money";
 import { summarizeCashUp, submitCashUp, type CashUpRecord } from "../lib/cashup";
+import { normalizeAuditLog, type AuditEntry } from "../lib/audit";
 import { postReceipt } from "../lib/receiving";
 import { cartAddedMessage } from "../lib/cartNotice";
 import { prepareProductImage } from "../lib/productImage";
@@ -128,6 +129,7 @@ interface TenantConfig {
   posState?: PersistedPosState;
   stockMovements?: StockMovementRecord[];
   cashUps?: CashUpRecord[];
+  auditLog?: AuditEntry[];
 }
 
 interface BusinessInfo {
@@ -604,6 +606,7 @@ function rowToTenant(row: any): Tenant {
       })
       .filter((entry): entry is StockMovementRecord => entry !== null),
     cashUps: Array.isArray(rawConfig.cashUps) ? rawConfig.cashUps as CashUpRecord[] : [],
+    auditLog: normalizeAuditLog(rawConfig.auditLog),
   };
 
   return {
@@ -3382,6 +3385,22 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
             <div className="max-w-xl">
               <h2 className="text-xl font-bold mb-5" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>System</h2>
               <div className="rounded-xl border border-border bg-card/30 p-5 mb-4">
+                <p className="text-xs text-muted-foreground uppercase tracking-widest mb-3" style={{ fontFamily: "'DM Mono', monospace" }}>Audit log</p>
+                {(config.auditLog ?? []).length === 0 && <p className="text-sm text-muted-foreground">No audit entries yet.</p>}
+                <div className="space-y-2 max-h-80 overflow-y-auto">
+                  {(config.auditLog ?? []).slice(0, 50).map((entry) => {
+                    const when = new Date(entry.at);
+                    const stamp = Number.isNaN(when.getTime()) ? entry.at : `${fmtDate(when)} ${fmtTime(when)}`;
+                    return (
+                      <div key={entry.id} className="border-b border-border/60 pb-2">
+                        <p className="text-[10px] text-muted-foreground" style={{ fontFamily: "'DM Mono', monospace" }}>{stamp} · {entry.staffName}</p>
+                        <p className="text-sm">{entry.summary}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="rounded-xl border border-border bg-card/30 p-5 mb-4">
                 <p className="text-xs text-muted-foreground uppercase tracking-widest mb-3" style={{ fontFamily: "'DM Mono', monospace" }}>Receipt Printing</p>
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
@@ -4176,10 +4195,11 @@ export default function App() {
       setTenantToken((current) => current === sentToken && typeof saved?.tenantToken === "string" && saved.tenantToken ? saved.tenantToken : current);
       const nextUpdatedAt = typeof saved?.updatedAt === "string" ? saved.updatedAt : "";
       if (!nextUpdatedAt) return;
+      const returnedLog = Array.isArray(saved?.config?.auditLog) ? normalizeAuditLog(saved.config.auditLog) : null;
       setTenant((current) => {
         if (!current || current.email !== snapshot.email) return current;
         if (snapshot.updatedAt && current.updatedAt && current.updatedAt !== snapshot.updatedAt) return current;
-        return { ...current, updatedAt: nextUpdatedAt };
+        return { ...current, updatedAt: nextUpdatedAt, config: returnedLog ? { ...current.config, auditLog: returnedLog } : current.config };
       });
     }).catch(async (error: unknown) => {
       const status = (error as { status?: number })?.status;
