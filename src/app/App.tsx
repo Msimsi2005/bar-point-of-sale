@@ -3811,6 +3811,11 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
     toast.error(message, { duration: 2500, className: "pos-toast" });
   }
 
+  function reportAdd(result: "blocked" | "no-tab" | "stock" | "added", name: string) {
+    if (result === "no-tab") notifyAddFailed("Open a tab before adding a product.");
+    if (result === "stock") notifyAddFailed(`${name.trim() || "Product"} could not be added. Not enough stock.`);
+  }
+
   function addToOrder(item: MenuItem, qty = 1) {
     if (!permissions.editOrders || qty < 1) return "blocked" as const;
     if (!activeTabId) return "no-tab" as const;
@@ -3838,9 +3843,7 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
       notifyAddFailed("No product matches that scan.");
       return;
     }
-    const result = addToOrder(item);
-    if (result === "no-tab") notifyAddFailed("Open a tab before adding a product.");
-    if (result === "stock") notifyAddFailed(`${item.name.trim() || "Product"} could not be added. Not enough stock.`);
+    reportAdd(addToOrder(item), item.name);
   }
 
   function changeQty(tabId: string, itemId: string, delta: number) {
@@ -3951,7 +3954,7 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
         {/* Menu */}
         <main className="flex-1 flex flex-col overflow-hidden">
           <div className="flex items-center gap-1 px-4 pt-3 pb-2.5 border-b border-border shrink-0 overflow-x-auto">
-            <input aria-label="Scan product" value={scanValue} onChange={(e) => setScanValue(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyScan(); } }} placeholder="Scan or type a product" className="mr-2 h-8 w-44 shrink-0 rounded-lg bg-white/5 border border-border px-3 text-xs text-foreground placeholder:text-muted-foreground/80 focus:outline-none focus:border-primary/50" />
+            <input aria-label="Scan product" value={scanValue} onChange={(e) => setScanValue(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); applyScan(); } }} placeholder="Scan or type a product" autoComplete="off" spellCheck={false} className="mr-2 h-8 w-44 shrink-0 rounded-lg bg-white/5 border border-border px-3 text-xs text-foreground placeholder:text-muted-foreground/80 focus:outline-none focus:border-primary/50" />
             {enabledCats.map((cat) => <button key={cat} onClick={()=>setActiveCategory(cat)} className={`shrink-0 h-8 rounded-lg px-3.5 text-xs font-bold transition-colors ${activeCategory===cat?"bg-primary text-primary-foreground":"text-muted-foreground hover:text-foreground hover:bg-white/5"}`} style={{ fontFamily: "'Barlow Condensed', sans-serif", letterSpacing: "0.04em" }}>{cat.toUpperCase()}</button>)}
           </div>
           {!activeTabId && <div className="mx-4 mt-3 flex items-center gap-2 rounded-lg bg-primary/8 border border-primary/20 px-4 py-2 text-xs text-primary/80"><AlertCircle size={13} /> Select or open a tab to start ordering</div>}
@@ -3962,10 +3965,10 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
                 const oos = item.stock !== -1 && remainingStock <= 0;
                 const negativeSales = item.stock !== -1 && remainingStock < 0;
                 const oqty = activeTab?.orders.find((o) => o.menuItem.id === item.id)?.qty ?? 0;
-                const dis = !activeTabId || !permissions.editOrders || (item.stock !== -1 && remainingStock <= 0);
+                const cannotEdit = !permissions.editOrders;
                 return (
-                  <button key={item.id} aria-label={`Add ${item.name}`} onClick={() => addToOrder(item)} disabled={dis}
-                    className={`group relative text-left rounded-xl border p-3 transition-colors active:bg-primary/10 ${negativeSales ? "border-red-500/50 bg-red-950/25 ring-1 ring-red-500/40" : oos ? "border-amber-500/40 bg-amber-950/20 ring-1 ring-amber-500/30" : dis ? "border-border/50 bg-card/40 opacity-50 cursor-not-allowed" : oqty > 0 ? "border-primary/40 bg-primary/5 hover:border-primary/50 cursor-pointer" : "border-border bg-card hover:border-primary/30 hover:bg-primary/5 cursor-pointer"}`}>
+                  <button key={item.id} aria-label={`Add ${item.name}`} onClick={() => reportAdd(addToOrder(item), item.name)} disabled={cannotEdit}
+                    className={`group relative text-left rounded-xl border p-3 transition-colors active:bg-primary/10 ${negativeSales ? "border-red-500/50 bg-red-950/25 ring-1 ring-red-500/40" : oos ? "border-amber-500/40 bg-amber-950/20 ring-1 ring-amber-500/30 cursor-pointer" : cannotEdit ? "border-border/50 bg-card/40 opacity-50 cursor-not-allowed" : !activeTabId ? "border-border/50 bg-card/40 opacity-70 cursor-pointer" : oqty > 0 ? "border-primary/40 bg-primary/5 hover:border-primary/50 cursor-pointer" : "border-border bg-card hover:border-primary/30 hover:bg-primary/5 cursor-pointer"}`}>
                     {item.image && (
                       <div className="relative mb-2 h-28 rounded-lg overflow-hidden bg-[radial-gradient(ellipse_at_center,rgba(200,130,58,0.42),transparent_68%)]">
                         <TillPhoto src={item.image} className="h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.55)]" />
@@ -4018,10 +4021,10 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
                       <div className="flex-1 min-w-0"><p className="text-xs font-medium truncate">{o.menuItem.name}</p><p className="text-[10px] text-muted-foreground tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(toBase(o.menuItem.price, o.menuItem.currencyCode, config.currencies), configuredCurrency)} ea</p></div>
                       <div className="flex items-center gap-1 shrink-0">
                         <button aria-label={`Remove one ${o.menuItem.name}`} onClick={()=>changeQty(activeTab.id,o.menuItem.id,-1)} disabled={!permissions.editOrders} className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/15 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Minus size={10} /></button>
-                        <span aria-label={`Quantity ${o.qty}`} className="text-xs font-bold w-4 text-center tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{o.qty}</span>
+                        <span aria-label={`Quantity ${o.qty}`} className="text-xs font-bold min-w-5 px-0.5 text-center tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{o.qty}</span>
                         <button aria-label={`Add one ${o.menuItem.name}`} onClick={()=>changeQty(activeTab.id,o.menuItem.id,1)} disabled={!permissions.editOrders || !tracked} className="w-6 h-6 rounded-md bg-white/5 hover:bg-white/15 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Plus size={10} /></button>
                       </div>
-                      <span className="text-xs font-semibold min-w-14 text-right shrink-0 tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(toBase(o.menuItem.price, o.menuItem.currencyCode, config.currencies) * o.qty, configuredCurrency)}</span>
+                      <span className="text-xs font-semibold min-w-16 text-right shrink-0 tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(toBase(o.menuItem.price, o.menuItem.currencyCode, config.currencies) * o.qty, configuredCurrency)}</span>
                     </div>
                     );
                   })}

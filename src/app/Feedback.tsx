@@ -42,7 +42,7 @@ export function useOnline() {
 }
 
 export function TillToaster() {
-  return <Toaster theme="dark" position="top-center" offset={12} duration={2500} visibleToasts={3} closeButton={false} style={{ zIndex: 30, pointerEvents: "none" }} toastOptions={{ duration: 2500, className: "pos-toast", style: { pointerEvents: "none", background: "#1e1a14", color: "#f0e6d3", border: "1px solid rgba(74, 222, 128, 0.35)" } }} />;
+  return <Toaster theme="dark" position="top-right" offset={{ top: 68, right: 16 }} mobileOffset={{ top: 68, right: 12 }} duration={2500} visibleToasts={3} closeButton={false} hotkey={["F20"]} style={{ zIndex: 30, pointerEvents: "none" }} toastOptions={{ duration: 2500, className: "pos-toast", style: { pointerEvents: "none", background: "#1e1a14", color: "#f0e6d3", border: "1px solid rgba(74, 222, 128, 0.35)" } }} />;
 }
 
 export function TillPhoto({ src, className }: { src: string; className?: string }) {
