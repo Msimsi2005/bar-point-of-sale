@@ -565,12 +565,78 @@ function withEndedStaffSessions(config: any, staffIds: string[]) {
   return { ...current, staffSessionVersion: versions };
 }
 
+function cashAmount(value: unknown) {
+  const number = Number(value);
+  return Math.round((Number.isFinite(number) ? number : 0) * 100) / 100;
+}
+
+function sameCompletedCashUp(saved: any, incoming: any) {
+  if (saved?.salesTotal !== incoming?.salesTotal || saved?.businessDate !== incoming?.businessDate || saved?.staffId !== incoming?.staffId) return false;
+  const fields = ["openingFloat", "cashSales", "cashIn", "cardSales", "accountSales", "otherSales", "refunds", "voids", "expenses", "removals", "expectedClosing", "actualClosing", "variance"];
+  const left = [...(saved.currencies ?? [])].sort((a, b) => String(a?.currencyCode).localeCompare(String(b?.currencyCode)));
+  const right = [...(incoming.currencies ?? [])].sort((a, b) => String(a?.currencyCode).localeCompare(String(b?.currencyCode)));
+  if (left.length !== right.length) return false;
+  return left.every((row, index) => {
+    const other = right[index];
+    return row?.currencyCode === other?.currencyCode && fields.every((field) => cashAmount(row?.[field]) === cashAmount(other?.[field]));
+  });
+}
+
+function guardCashUps(existing: any[], incoming: any[]) {
+  for (const row of existing) {
+    if (row?.status !== "completed") continue;
+    const found = incoming.find((entry) => entry?.id === row.id);
+    if (found && !sameCompletedCashUp(row, found)) return "A completed cash-up cannot be changed.";
+  }
+  const kept = existing.map((entry) => entry?.status === "completed" ? entry : (incoming.find((row) => row?.id === entry?.id) ?? entry));
+  const ids = new Set(kept.map((entry) => entry?.id));
+  const added = [];
+  for (const row of incoming) {
+    if (!row?.id || ids.has(row.id)) continue;
+    if (row.status === "adjustment") {
+      const hasOriginal = kept.some((entry) => entry?.id === row.adjustsId && entry?.status === "completed")
+        || incoming.some((entry) => entry?.id === row.adjustsId && entry?.status === "completed");
+      if (!hasOriginal) return "An adjustment needs the completed cash-up.";
+    }
+    added.push(row);
+    ids.add(row.id);
+  }
+  const cashUps = [...kept, ...added];
+  const seen = new Set<string>();
+  for (const row of cashUps) {
+    if (row?.status !== "completed") continue;
+    const key = `${row.businessDate}|${row.staffId}`;
+    if (seen.has(key)) return "This cashier is already closed for that day.";
+    seen.add(key);
+  }
+  return cashUps;
+}
+
 function mergeConfig(existing: any, incoming: any, permissions: Record<string, boolean>) {
   const next = { ...(existing ?? {}) };
   if ((permissions.openTabs || permissions.editOrders || permissions.chargeTabs || permissions.useClientDisplay) && incoming?.posState) {
     next.posState = incoming.posState;
   }
-  if (permissions.editProducts && incoming?.stockMovements) next.stockMovements = incoming.stockMovements;
+  if (permissions.editProducts && incoming?.stockMovements) {
+    const seen = new Set<string>();
+    const stockMovements = [];
+    for (const row of existing?.stockMovements ?? []) {
+      if (!row?.id || seen.has(String(row.id))) continue;
+      seen.add(String(row.id));
+      stockMovements.push(row);
+    }
+    for (const row of incoming.stockMovements) {
+      if (!row?.id || seen.has(String(row.id))) continue;
+      seen.add(String(row.id));
+      stockMovements.push(row);
+    }
+    next.stockMovements = stockMovements;
+  }
+  if ((permissions.viewSales || permissions.chargeTabs) && Array.isArray(incoming?.cashUps)) {
+    const guarded = guardCashUps(existing?.cashUps ?? [], incoming.cashUps);
+    if (typeof guarded === "string") throw new Error(guarded);
+    next.cashUps = guarded;
+  }
   if (permissions.editVat) {
     if (typeof incoming?.vatEnabled === "boolean") next.vatEnabled = incoming.vatEnabled;
     if (typeof incoming?.vatRate === "number") next.vatRate = incoming.vatRate;
@@ -1230,7 +1296,13 @@ app.put("/server/tenant/:email", async (c) => {
     patch.staff = merged.staff;
     endedStaffIds = merged.endedIds;
   }
-  if (body.config !== undefined) patch.config = mergeConfig(existing.config ?? {}, body.config, permissions);
+  if (body.config !== undefined) {
+    try {
+      patch.config = mergeConfig(existing.config ?? {}, body.config, permissions);
+    } catch (error) {
+      return c.json({ error: error instanceof Error ? error.message : "Save was rejected" }, 409);
+    }
+  }
   if (endedStaffIds.length > 0) patch.config = withEndedStaffSessions(patch.config ?? existing.config ?? {}, endedStaffIds);
   if (Object.keys(patch).length === 0) return c.json(toTenantResponse(existing, []));
 

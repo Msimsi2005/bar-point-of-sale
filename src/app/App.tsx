@@ -7,6 +7,8 @@ import {
 } from "../lib/api";
 import { API_BASE } from "../lib/supabase";
 import { businessDateKey, businessMonthKey, customerCreditDelta, fromBase, splitVat, toBase } from "../lib/money";
+import { summarizeCashUp, submitCashUp, type CashUpRecord } from "../lib/cashup";
+import { postReceipt } from "../lib/receiving";
 import { cartAddedMessage } from "../lib/cartNotice";
 import { prepareProductImage } from "../lib/productImage";
 import { toast, Toaster } from "sonner";
@@ -125,6 +127,7 @@ interface TenantConfig {
   defaultScannerId?: string;
   posState?: PersistedPosState;
   stockMovements?: StockMovementRecord[];
+  cashUps?: CashUpRecord[];
 }
 
 interface BusinessInfo {
@@ -155,6 +158,7 @@ interface SaleRecord {
   prepaid?: number; change?: number; cashTendered?: number;
   accountAction?: "purchase" | "on-account" | "settlement" | "deposit";
   accountAmount?: number;
+  voided?: boolean;
   rateSnapshot?: number;
   soldPastZero?: boolean;
 }
@@ -171,6 +175,10 @@ interface StockMovementLine {
   currencyCode?: string;
   batchNo?: string;
   expiryDate?: string;
+  unitCost?: number;
+  lineCost?: number;
+  sellingPrice?: number;
+  purchaseUnit?: "unit";
 }
 
 interface StockMovementRecord {
@@ -183,7 +191,12 @@ interface StockMovementRecord {
     received: number;
     damaged: number;
     net: number;
+    cost?: number;
   };
+  supplier?: string;
+  reference?: string;
+  location?: string;
+  status?: "posted";
 }
 
 interface Tenant {
@@ -230,6 +243,11 @@ const CHANGELOG = [
 function fmtTime(d: Date) { return d.toLocaleTimeString("en-ZA", { hour: "2-digit", minute: "2-digit", hour12: true }); }
 function fmtDate(d: Date) { return d.toLocaleDateString("en-ZA", { day: "2-digit", month: "short", year: "numeric" }); }
 function dateKey(d: Date) { return businessDateKey(d); }
+function shiftKey(key: string, days: number) {
+  const [year, month, day] = key.split("-").map(Number);
+  const utc = new Date(Date.UTC(year, (month || 1) - 1, (day || 1) + days));
+  return utc.toISOString().slice(0, 10);
+}
 function calcSubtotal(orders: OrderItem[], currencies?: Currency[]) {
   return orders.reduce((sum, order) => sum + toBase(order.menuItem.price, order.menuItem.currencyCode, currencies) * order.qty, 0);
 }
@@ -557,6 +575,10 @@ function rowToTenant(row: any): Tenant {
                 currencyCode: rawLine.currencyCode !== undefined ? String(rawLine.currencyCode) : undefined,
                 batchNo: rawLine.batchNo !== undefined ? String(rawLine.batchNo) : undefined,
                 expiryDate: rawLine.expiryDate !== undefined ? String(rawLine.expiryDate) : undefined,
+                unitCost: rawLine.unitCost !== undefined ? Number(rawLine.unitCost) : undefined,
+                lineCost: rawLine.lineCost !== undefined ? Number(rawLine.lineCost) : undefined,
+                sellingPrice: rawLine.sellingPrice !== undefined ? Number(rawLine.sellingPrice) : undefined,
+                purchaseUnit: "unit",
               } as StockMovementLine;
             })
             .filter((line): line is StockMovementLine => line !== null)
@@ -572,10 +594,16 @@ function rowToTenant(row: any): Tenant {
             received: Number(rawEntry.totals?.received ?? 0),
             damaged: Number(rawEntry.totals?.damaged ?? 0),
             net: Number(rawEntry.totals?.net ?? 0),
+            cost: rawEntry.totals?.cost !== undefined ? Number(rawEntry.totals.cost) : undefined,
           },
+          supplier: rawEntry.supplier !== undefined ? String(rawEntry.supplier) : undefined,
+          reference: rawEntry.reference !== undefined ? String(rawEntry.reference) : undefined,
+          location: rawEntry.location !== undefined ? String(rawEntry.location) : "Bar",
+          status: "posted",
         } as StockMovementRecord;
       })
       .filter((entry): entry is StockMovementRecord => entry !== null),
+    cashUps: Array.isArray(rawConfig.cashUps) ? rawConfig.cashUps as CashUpRecord[] : [],
   };
 
   return {
@@ -1860,7 +1888,10 @@ export function SalesSection({ sales, currency: displayCurrency, staff = [], men
   const effectiveEndKey = rangeActive ? rangeEndKey : (quickRange?.toKey ?? "");
 
   const periodFiltered = effectiveRangeActive
-    ? sales.filter((s) => s.timestamp >= effectiveRangeStart && s.timestamp <= effectiveRangeEnd)
+    ? sales.filter((s) => {
+        const key = dateKey(s.timestamp);
+        return key >= effectiveStartKey && key <= effectiveEndKey;
+      })
     : filterMode === "daily"
       ? (selectedDate === "all" ? sales : sales.filter((s) => dateKey(s.timestamp) === selectedDate))
       : (selectedMonth === "all" ? sales : sales.filter((s) => businessMonthKey(s.timestamp) === selectedMonth));
@@ -1945,12 +1976,18 @@ export function SalesSection({ sales, currency: displayCurrency, staff = [], men
   const effectiveStartDay = effectiveRangeActive ? new Date(`${effectiveStartKey}T00:00:00`) : null;
   const effectiveEndDay = effectiveRangeActive ? new Date(`${effectiveEndKey}T00:00:00`) : null;
   const rangeDays = effectiveStartDay && effectiveEndDay ? Math.max(1, Math.floor((effectiveEndDay.getTime() - effectiveStartDay.getTime()) / dayMs) + 1) : 0;
-  const prevStartDay = effectiveStartDay ? new Date(effectiveStartDay.getTime() - (rangeDays * dayMs)) : null;
-  const prevEndDay = effectiveStartDay ? new Date(effectiveStartDay.getTime() - dayMs) : null;
-  const previousRangeLabel = prevStartDay && prevEndDay ? labelRange(dateKey(prevStartDay), dateKey(prevEndDay)) : "";
-  const currentWindowSales = effectiveRangeActive ? comparisonBase.filter((s) => s.timestamp >= effectiveRangeStart && s.timestamp <= effectiveRangeEnd) : [];
-  const previousWindowSales = prevStartDay && prevEndDay
-    ? comparisonBase.filter((s) => s.timestamp >= prevStartDay && s.timestamp <= new Date(prevEndDay.getTime() + dayMs - 1))
+  const previousRangeLabel = effectiveStartKey && rangeDays > 0 ? labelRange(shiftKey(effectiveStartKey, -rangeDays), shiftKey(effectiveStartKey, -1)) : "";
+  const currentWindowSales = effectiveRangeActive
+    ? comparisonBase.filter((s) => {
+        const key = dateKey(s.timestamp);
+        return key >= effectiveStartKey && key <= effectiveEndKey;
+      })
+    : [];
+  const previousWindowSales = effectiveStartKey && rangeDays > 0
+    ? comparisonBase.filter((s) => {
+        const key = dateKey(s.timestamp);
+        return key >= shiftKey(effectiveStartKey, -rangeDays) && key <= shiftKey(effectiveStartKey, -1);
+      })
     : [];
   const currentWindowRevenue = currentWindowSales.reduce((sum, sale) => sum + sale.total, 0);
   const previousWindowRevenue = previousWindowSales.reduce((sum, sale) => sum + sale.total, 0);
@@ -2285,7 +2322,11 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
   const [stockHistoryRange, setStockHistoryRange] = useState<"today" | "7d" | "all">("all");
   const [stockHistoryQuery, setStockHistoryQuery] = useState("");
   const [stockSearch, setStockSearch] = useState("");
-  const [stockSession, setStockSession] = useState<Record<string, { received: number; damaged: number; newPrice?: number; currencyCode?: string; batchNo?: string; expiryDate?: string }>>({});
+  const [stockSession, setStockSession] = useState<Record<string, { received: number; damaged: number; newPrice?: number; unitCost?: number; currencyCode?: string; batchNo?: string; expiryDate?: string }>>({});
+  const [receiptId, setReceiptId] = useState("");
+  const [receiptSupplier, setReceiptSupplier] = useState("");
+  const [receiptReference, setReceiptReference] = useState("");
+  const [receiveError, setReceiveError] = useState("");
   const [bizSaved, setBizSaved] = useState(false);
   const [productSaving, setProductSaving] = useState(false);
   const [productSaved, setProductSaved] = useState(false);
@@ -2426,12 +2467,16 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
   }
 
   function openReceiveStockSession() {
-    const sessionRows: Record<string, { received: number; damaged: number; newPrice?: number; currencyCode?: string; batchNo?: string; expiryDate?: string }> = {};
+    const sessionRows: Record<string, { received: number; damaged: number; newPrice?: number; unitCost?: number; currencyCode?: string; batchNo?: string; expiryDate?: string }> = {};
     menu.forEach((item) => {
       if (item.stock !== -1) {
-        sessionRows[item.id] = { received: 0, damaged: 0, newPrice: item.price, currencyCode: item.currencyCode ?? config.defaultCurrencyCode, batchNo: "", expiryDate: "" };
+        sessionRows[item.id] = { received: 0, damaged: 0, unitCost: item.cost ?? 0, newPrice: item.price, currencyCode: item.currencyCode ?? config.defaultCurrencyCode, batchNo: "", expiryDate: "" };
       }
     });
+    setReceiptId(uid());
+    setReceiptSupplier("");
+    setReceiptReference("");
+    setReceiveError("");
     setStockSession(sessionRows);
     setShowReceiveStock(true);
   }
@@ -2440,57 +2485,45 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
     if (stockSaving) return;
     setStockSaving(true);
     setTimeout(() => {
-      const changedLines: StockMovementLine[] = [];
-      const nextMenu = menu.map((item) => {
-        if (item.stock === -1) return item;
-        const row = stockSession[item.id];
-        if (!row) return item;
-        const received = Number.isFinite(row.received) ? Math.max(0, row.received) : 0;
-        const damaged = Number.isFinite(row.damaged) ? Math.max(0, row.damaged) : 0;
-        const net = received - damaged;
-        const priceChanged = row.newPrice !== undefined && row.newPrice !== item.price;
-        const currencyChanged = Boolean(row.currencyCode) && row.currencyCode !== item.currencyCode;
-        if (net === 0 && !priceChanged && !currencyChanged && !row.batchNo && !row.expiryDate) return item;
-        const nextStock = item.stock + net;
-        changedLines.push({
-          itemId: item.id,
-          itemName: item.name,
-          previousStock: item.stock,
-          received,
-          damaged,
-          net,
-          nextStock,
-          newPrice: row.newPrice,
-          currencyCode: row.currencyCode,
-          batchNo: row.batchNo,
-          expiryDate: row.expiryDate,
-        });
-        return { ...item, stock: nextStock, price: row.newPrice ?? item.price, currencyCode: row.currencyCode ?? item.currencyCode };
-      });
-
-      if (changedLines.length === 0) {
+      const posted = postReceipt(
+        menu.map((item) => ({ id: item.id, name: item.name, stock: item.stock, price: item.price, cost: item.cost, currencyCode: item.currencyCode })),
+        {
+          id: receiptId || uid(),
+          timestamp: new Date().toISOString(),
+          staffId: currentStaffId,
+          staffName: currentStaff?.name ?? "Unknown",
+          supplier: receiptSupplier,
+          reference: receiptReference,
+          lines: menu.filter((item) => item.stock !== -1).map((item) => {
+            const row = stockSession[item.id] ?? { received: 0, damaged: 0 };
+            return { itemId: item.id, received: row.received, damaged: row.damaged, unitCost: row.unitCost, sellingPrice: row.newPrice, currencyCode: row.currencyCode, batchNo: row.batchNo, expiryDate: row.expiryDate };
+          }),
+        },
+        (config.stockMovements ?? []) as never,
+      );
+      if ("error" in posted) {
+        setReceiveError(posted.error);
         setStockSaving(false);
         return;
       }
-
-      const movementRecord: StockMovementRecord = {
-        id: uid(),
-        timestamp: new Date().toISOString(),
-        staffId: currentStaffId,
-        staffName: currentStaff?.name ?? "Unknown",
-        lines: changedLines,
-        totals: {
-          received: stockSessionTotals.received,
-          damaged: stockSessionTotals.damaged,
-          net: stockSessionNet,
-        },
-      };
+      if (posted.duplicate) {
+        setShowReceiveStock(false);
+        setStockSession({});
+        setStockSaving(false);
+        return;
+      }
+      const postedMenu = new Map(posted.menu.map((item) => [item.id, item]));
+      const nextMenu = menu.map((item) => {
+        const next = postedMenu.get(item.id);
+        if (!next) return item;
+        return { ...item, stock: next.stock, price: next.price, cost: next.cost, currencyCode: next.currencyCode };
+      });
 
       update({
         menu: nextMenu,
         config: {
           ...config,
-          stockMovements: [movementRecord, ...(config.stockMovements ?? [])].slice(0, 50),
+          stockMovements: posted.history as StockMovementRecord[],
         },
       });
       setShowReceiveStock(false);
@@ -2690,21 +2723,20 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
   const stockSessionNet = stockSessionTotals.received - stockSessionTotals.damaged;
   const hasStockSessionChanges = stockSessionTotals.received > 0 || stockSessionTotals.damaged > 0;
   const stockMovements = config.stockMovements ?? [];
-  const nowTs = Date.now();
-  const startOfToday = new Date();
-  startOfToday.setHours(0, 0, 0, 0);
-  const todayTs = startOfToday.getTime();
-  const sevenDaysAgoTs = nowTs - (7 * 24 * 60 * 60 * 1000);
   const historyQuery = stockHistoryQuery.trim().toLowerCase();
   const filteredStockMovements = stockMovements.filter((entry) => {
     const entryTs = new Date(entry.timestamp).getTime();
     if (Number.isNaN(entryTs)) return stockHistoryRange === "all";
-    if (stockHistoryRange === "today") return entryTs >= todayTs;
-    if (stockHistoryRange === "7d") return entryTs >= sevenDaysAgoTs;
+    const entryDay = businessDateKey(new Date(entry.timestamp));
+    const todayKey = businessDateKey(new Date());
+    if (stockHistoryRange === "today") return entryDay === todayKey;
+    if (stockHistoryRange === "7d") return entryDay >= shiftKey(todayKey, -6) && entryDay <= todayKey;
     return true;
   }).filter((entry) => {
     if (!historyQuery) return true;
     if (entry.staffName.toLowerCase().includes(historyQuery)) return true;
+    if ((entry.supplier ?? "").toLowerCase().includes(historyQuery)) return true;
+    if ((entry.reference ?? "").toLowerCase().includes(historyQuery)) return true;
     return entry.lines.some((line) => line.itemName.toLowerCase().includes(historyQuery));
   });
 
@@ -2797,8 +2829,13 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                 <DialogContent className="sm:max-w-3xl">
                   <DialogHeader>
                     <DialogTitle>Receive Stock Session</DialogTitle>
-                    <DialogDescription>Enter received/damaged quantities, new price, currency, batch no and expiry date for each product.</DialogDescription>
+                    <DialogDescription>Received units update stock once. Unit cost is the purchase cost. Selling price changes only when you edit it.</DialogDescription>
                   </DialogHeader>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
+                    <input aria-label="Supplier" value={receiptSupplier} onChange={(e) => setReceiptSupplier(e.target.value)} placeholder="Supplier" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50" />
+                    <input aria-label="Receipt reference" value={receiptReference} onChange={(e) => setReceiptReference(e.target.value)} placeholder="Reference, or leave blank" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50" />
+                  </div>
+                  {receiveError && <p className="text-sm text-red-300 mb-3">{receiveError}</p>}
 
                   <div className="mb-3">
                     <input
@@ -2815,7 +2852,7 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                       if (!q) return true;
                       return item.name.toLowerCase().includes(q) || item.category.toLowerCase().includes(q) || (item.description ?? "").toLowerCase().includes(q);
                     }).map((item) => {
-                      const row = stockSession[item.id] ?? { received: 0, damaged: 0, newPrice: item.price, currencyCode: item.currencyCode ?? config.defaultCurrencyCode, batchNo: "", expiryDate: "" };
+                      const row = stockSession[item.id] ?? { received: 0, damaged: 0, unitCost: item.cost ?? 0, newPrice: item.price, currencyCode: item.currencyCode ?? config.defaultCurrencyCode, batchNo: "", expiryDate: "" };
                       const net = row.received - row.damaged;
                       return (
                         <div key={item.id} className="rounded-lg border border-border bg-card/30 px-3 py-2">
@@ -2834,6 +2871,7 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                               <input
                                 type="number"
                                 min="0"
+                                aria-label={`${item.name} received`}
                                 value={row.received || ""}
                                 onChange={(e) => {
                                   const received = Math.max(0, parseInt(e.target.value || "0", 10) || 0);
@@ -2858,7 +2896,23 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                               />
                             </div>
                             <div>
-                              <label className="text-[10px] text-muted-foreground mb-0.5 block">New Price</label>
+                              <label className="text-[10px] text-muted-foreground mb-0.5 block">Unit cost</label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                aria-label={`${item.name} unit cost`}
+                                value={row.unitCost ?? ""}
+                                onChange={(e) => {
+                                  const unitCost = Math.max(0, parseFloat(e.target.value || "0") || 0);
+                                  setStockSession((prev) => ({ ...prev, [item.id]: { ...(prev[item.id] ?? { received: 0, damaged: 0 }), unitCost } }));
+                                }}
+                                placeholder="0.00"
+                                className="w-full rounded-lg bg-white/5 border border-border px-2 py-1.5 text-xs text-foreground focus:outline-none focus:border-primary/50"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] text-muted-foreground mb-0.5 block">Selling price</label>
                               <input
                                 type="number"
                                 min="0"
@@ -2996,7 +3050,7 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                             <div className="flex items-center justify-between gap-3 mb-1">
                               <p className="text-xs font-semibold truncate">{entry.staffName}</p>
                               <div className="flex items-center gap-2">
-                                <p className="text-[10px] text-muted-foreground" style={{ fontFamily: "'DM Mono', monospace" }}>{fmtDate(safeStamp)} {fmtTime(safeStamp)}</p>
+                                <p className="text-[10px] text-muted-foreground" style={{ fontFamily: "'DM Mono', monospace" }}>{fmtDate(safeStamp)} {fmtTime(safeStamp)}{entry.reference ? ` · ${entry.reference}` : ""}{entry.supplier ? ` · ${entry.supplier}` : ""} · {entry.location || "Bar"}</p>
                                 <button
                                   onClick={() => setExpandedStockMovementId(expanded ? null : entry.id)}
                                   className="text-[10px] text-muted-foreground hover:text-foreground border border-border rounded px-1.5 py-0.5 flex items-center gap-1"
@@ -3020,7 +3074,7 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                                 </div>
                                 {entry.lines.map((line) => (
                                   <div key={`${entry.id}-${line.itemId}`} className="grid grid-cols-[1fr_50px_50px_45px_55px_55px] gap-1 text-[10px]" style={{ fontFamily: "'DM Mono', monospace" }}>
-                                    <span className="truncate text-foreground">{line.itemName}</span>
+                                    <span className="truncate text-foreground">{line.itemName}{line.unitCost !== undefined ? ` @ ${line.unitCost.toFixed(2)}` : ""}{line.lineCost !== undefined ? ` = ${line.lineCost.toFixed(2)}` : ""}</span>
                                     <span className="text-muted-foreground text-right">{line.previousStock}</span>
                                     <span className="text-green-400 text-right">+{line.received}</span>
                                     <span className="text-red-400 text-right">-{line.damaged}</span>
@@ -3621,6 +3675,12 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
   const [activeCategory, setActiveCategory] = useState("All");
   const [payingTab, setPayingTab] = useState<Tab | null>(null);
   const [showNewTab, setShowNewTab] = useState(false);
+  const [showCashUp, setShowCashUp] = useState(false);
+  const [cashDate, setCashDate] = useState(() => businessDateKey(new Date()));
+  const [cashStaffId, setCashStaffId] = useState(staffId);
+  const [cashCounts, setCashCounts] = useState<Record<string, { openingFloat: string; expenses: string; removals: string; actualClosing: string }>>({});
+  const [cashError, setCashError] = useState("");
+  const [adjustingId, setAdjustingId] = useState<string | null>(null);
   const [pendingSale, setPendingSale] = useState<SaleRecord | null>(null);
   const [scanValue, setScanValue] = useState("");
   const [now, setNow] = useState(new Date());
@@ -3807,6 +3867,7 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
           <div className="hidden md:flex items-center gap-1 text-xs text-muted-foreground border border-border rounded-lg px-3 py-1.5"><Users size={12} /> {tabs.length}</div>
           <div className="hidden sm:flex items-center gap-1 text-xs text-muted-foreground border border-border rounded-lg px-3 py-1.5" style={{ fontFamily: "'DM Mono', monospace" }}><Clock size={12} /> {fmtTime(now)}</div>
           {staff && <div className="hidden sm:flex items-center gap-1.5 text-xs text-muted-foreground border border-border rounded-lg px-3 py-1.5"><User size={12} /> {staff.name.split(" ")[0]}</div>}
+          <button onClick={() => { setCashDate(businessDateKey(new Date())); setCashStaffId(staffId); setCashError(""); setAdjustingId(null); setShowCashUp(true); }} disabled={!permissions.chargeTabs && !permissions.viewSales} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Wallet size={12} /> Cash-up</button>
           <button onClick={onClient} disabled={!permissions.useClientDisplay} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Monitor size={12} /></button>
           <button onClick={onAdmin} disabled={!permissions.adminAccess} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground hover:bg-white/5 transition-colors disabled:opacity-30 disabled:cursor-not-allowed"><Settings size={12} /></button>
           <button onClick={onLogout} className="flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground hover:text-red-400 hover:border-red-900/30 transition-colors"><LogOut size={12} /></button>
@@ -3931,6 +3992,118 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
         </aside>
       </div>
 
+      {showCashUp && (() => {
+        const tillSales = tenant.sales.map((sale) => ({
+          id: sale.id,
+          staffId: sale.staffId,
+          timestamp: sale.timestamp,
+          paymentMethod: sale.paymentMethod,
+          currencyCode: sale.currencyCode,
+          total: sale.total,
+          totalConverted: sale.totalConverted,
+          accountAction: sale.accountAction,
+          accountAmount: sale.accountAmount,
+          voided: sale.voided,
+        }));
+        const daySales = tillSales.filter((sale) => businessDateKey(sale.timestamp instanceof Date ? sale.timestamp : new Date(sale.timestamp)) === cashDate && sale.staffId === cashStaffId);
+        const codes = Array.from(new Set([configuredCurrency.code, ...daySales.map((sale) => sale.currencyCode || "ZAR")]));
+        const counts = codes.map((currencyCode) => ({
+          currencyCode,
+          openingFloat: Math.max(0, Number(cashCounts[currencyCode]?.openingFloat) || 0),
+          expenses: Math.max(0, Number(cashCounts[currencyCode]?.expenses) || 0),
+          removals: Math.max(0, Number(cashCounts[currencyCode]?.removals) || 0),
+          actualClosing: Math.max(0, Number(cashCounts[currencyCode]?.actualClosing) || 0),
+        }));
+        const summary = summarizeCashUp(tillSales, cashDate, cashStaffId, counts);
+        const saved = (config.cashUps ?? []).find((entry) => entry.status === "completed" && entry.businessDate === cashDate && entry.staffId === cashStaffId);
+        const history = (config.cashUps ?? []).filter((entry) => entry.businessDate === cashDate);
+        const shown = saved && !adjustingId ? saved.currencies : summary.currencies;
+        const money = (code: string, value: number) => `${config.currencies.find((currency) => currency.code === code)?.symbol ?? ""}${value.toFixed(2)}`;
+        const setCount = (code: string, field: "openingFloat" | "expenses" | "removals" | "actualClosing", value: string) => {
+          setCashCounts((current) => ({ ...current, [code]: { openingFloat: "", expenses: "", removals: "", actualClosing: "", ...current[code], [field]: value } }));
+        };
+        const closeDay = () => {
+          const record: CashUpRecord = {
+            id: uid(),
+            businessDate: cashDate,
+            staffId: cashStaffId,
+            staffName: tenant.staff.find((member) => member.id === cashStaffId)?.name ?? cashStaffId,
+            status: adjustingId ? "adjustment" : "completed",
+            adjustsId: adjustingId ?? undefined,
+            createdAt: new Date().toISOString(),
+            salesTotal: summary.salesTotal,
+            currencies: summary.currencies,
+          };
+          const result = submitCashUp(config.cashUps ?? [], record);
+          if ("error" in result) {
+            setCashError(result.error);
+            return;
+          }
+          onTenantChange({ ...tenant, config: { ...config, cashUps: result.cashUps } });
+          setCashError("");
+          setAdjustingId(null);
+        };
+        return (
+          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4">
+            <div className="w-full sm:max-w-3xl max-h-[100vh] sm:max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-border bg-[#161210] p-4 sm:p-5">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <h2 className="text-xl font-bold" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>Daily cash-up</h2>
+                <button onClick={() => setShowCashUp(false)} className="text-muted-foreground hover:text-foreground"><X size={18} /></button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
+                <input type="date" aria-label="Business date" value={cashDate} onChange={(event) => { setCashDate(event.target.value); setAdjustingId(null); setCashError(""); }} className="rounded-lg bg-white/5 border border-border px-3 py-2 text-sm" />
+                <select aria-label="Cashier" value={cashStaffId} onChange={(event) => { setCashStaffId(event.target.value); setAdjustingId(null); setCashError(""); }} disabled={!permissions.viewSales} className="rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm">
+                  {(permissions.viewSales ? tenant.staff : tenant.staff.filter((member) => member.id === staffId)).map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+                </select>
+              </div>
+              <p className="text-sm mb-3">Sales {(config.currencies.find((currency) => currency.rate === 1) ?? configuredCurrency).symbol}{(saved && !adjustingId ? saved.salesTotal : summary.salesTotal).toFixed(2)} · {saved && !adjustingId ? "Closed" : adjustingId ? "Adjustment" : "Open"}</p>
+              {shown.map((row) => (
+                <div key={row.currencyCode} className="rounded-xl border border-border p-3 mb-3">
+                  <p className="text-sm font-semibold mb-2">{row.currencyCode}</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                    <p>Cash {money(row.currencyCode, row.cashSales)}</p>
+                    <p>Cash in {money(row.currencyCode, row.cashIn)}</p>
+                    <p>Card {money(row.currencyCode, row.cardSales)}</p>
+                    <p>Account {money(row.currencyCode, row.accountSales)}</p>
+                    <p>Other {money(row.currencyCode, row.otherSales)}</p>
+                    <p>Refunds {money(row.currencyCode, row.refunds)}</p>
+                    <p>Voids {money(row.currencyCode, row.voids)}</p>
+                  </div>
+                  {(!saved || adjustingId) && (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-3">
+                      {(["openingFloat", "expenses", "removals", "actualClosing"] as const).map((field) => (
+                        <label key={field} className="text-[10px] text-muted-foreground">{field === "openingFloat" ? "Opening float" : field === "actualClosing" ? "Actual cash" : field === "expenses" ? "Expenses" : "Removed"}
+                          <input aria-label={`${row.currencyCode} ${field}`} value={cashCounts[row.currencyCode]?.[field] ?? ""} onChange={(event) => setCount(row.currencyCode, field, event.target.value)} className="mt-1 w-full rounded-lg bg-white/5 border border-border px-2 py-1.5 text-sm text-foreground" />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-3 mt-3 text-sm">
+                    <span>Expected {money(row.currencyCode, row.expectedClosing)}</span>
+                    <span>Counted {money(row.currencyCode, row.actualClosing)}</span>
+                    <span className={row.variance === 0 ? "text-muted-foreground" : row.variance > 0 ? "text-green-400" : "text-red-400"}>Variance {money(row.currencyCode, row.variance)}</span>
+                    <span>{saved && !adjustingId ? "Closed" : adjustingId ? "Adjustment" : "Open"}</span>
+                  </div>
+                </div>
+              ))}
+              {cashError && <p className="text-sm text-red-300 mb-3">{cashError}</p>}
+              <div className="flex flex-wrap gap-2 mb-4">
+                {saved && !adjustingId ? <button onClick={() => setAdjustingId(saved.id)} className="rounded-lg border border-border px-4 py-2 text-sm">Adjust</button> : <button onClick={closeDay} className="rounded-lg bg-primary text-primary-foreground px-4 py-2 text-sm font-semibold">{adjustingId ? "Save adjustment" : "Close cashier"}</button>}
+              </div>
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2" style={{ fontFamily: "'DM Mono', monospace" }}>Transactions</p>
+              <div className="space-y-1 mb-4 max-h-40 overflow-y-auto">
+                {daySales.length === 0 && <p className="text-xs text-muted-foreground">No transactions for this cashier on this day.</p>}
+                {daySales.map((sale) => <div key={sale.id} className="flex justify-between gap-2 text-xs"><span className="truncate">{sale.voided ? "Void" : sale.paymentMethod}</span><span>{money(sale.currencyCode, sale.totalConverted)}</span></div>)}
+              </div>
+              <p className="text-[10px] uppercase tracking-widest text-muted-foreground mb-2" style={{ fontFamily: "'DM Mono', monospace" }}>Saved cash-ups</p>
+              <div className="space-y-1">
+                {history.length === 0 && <p className="text-xs text-muted-foreground">None saved for this day.</p>}
+                {history.map((entry) => <p key={entry.id} className="text-xs text-muted-foreground">{entry.staffName} · {entry.status} · {entry.currencies.map((row) => `${row.currencyCode} ${row.variance >= 0 ? "+" : ""}${row.variance.toFixed(2)}`).join(", ")}</p>)}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {payingTab && <PaymentModal tab={payingTab} tenant={tenant} staffId={staffId} onClose={()=>setPayingTab(null)} onComplete={handlePaymentComplete} />}
       {showNewTab && <NewTabModal tenant={tenant} onClose={()=>setShowNewTab(false)} onCreate={createTab} />}
       {pendingSale && <ReceiptModal sale={pendingSale} businessInfo={tenant.businessInfo} receiptTemplate={tenant.config.receiptTemplate} staffName={staff?.name ?? ""} printers={config.printers ?? []} defaultPrinterId={config.defaultPrinterId} onClose={()=>setPendingSale(null)} />}

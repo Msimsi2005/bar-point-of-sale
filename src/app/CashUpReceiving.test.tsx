@@ -1,0 +1,108 @@
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { AdminPanel, POSView } from "./App";
+
+const permissions = {
+  adminAccess: true,
+  editProducts: true,
+  editCategories: true,
+  editPayments: true,
+  editCurrencies: true,
+  editVat: true,
+  editBusiness: true,
+  manageStaff: true,
+  manageCustomers: true,
+  viewSales: true,
+  manageSystem: true,
+  openTabs: true,
+  editOrders: true,
+  chargeTabs: true,
+  useClientDisplay: true,
+};
+
+const config = {
+  defaultCurrencyCode: "ZAR",
+  allowZeroSales: false,
+  allowCredits: true,
+  vatEnabled: true,
+  vatRate: 15,
+  currencies: [
+    { code: "ZAR", symbol: "R", name: "South African Rand", rate: 1, enabled: true },
+    { code: "USD", symbol: "$", name: "US Dollar", rate: 0.054, enabled: true },
+  ],
+  paymentMethods: [{ id: "cash", name: "Cash", icon: "cash", enabled: true }],
+  categories: [{ name: "Beer", enabled: true }],
+  printers: [],
+  scanners: [],
+  stockMovements: [],
+  cashUps: [],
+  posState: { tabs: [{ id: "t1", name: "Bar", orders: [], opened: "2026-11-29T08:00:00.000Z" }], activeTabId: "t1" },
+  receiptTemplate: { headerLine1: "", headerLine2: "", footerLine: "", showLogo: false, showAddress: false, showPhone: false, showVatNumber: false, showTabName: true, showPaymentMethod: true },
+};
+
+function tenant(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "tenant-1",
+    email: "venue@example.com",
+    password: "",
+    plan: "starter",
+    businessInfo: { name: "Misty", logo: null, address: "", phone: "", email: "venue@example.com", website: "", regNumber: "", vatNumber: "" },
+    config,
+    menu: [{ id: "beer", name: "Beer", category: "Beer", price: 30, cost: 12, description: "Bottle", stock: 10, currencyCode: "ZAR" }],
+    sales: [
+      { id: "s1", staffId: "owner", timestamp: new Date(), paymentMethod: "Cash", currencyCode: "ZAR", total: 100, totalConverted: 100, items: [], subtotal: 100, tax: 0 },
+      { id: "s2", staffId: "ben", timestamp: new Date(), paymentMethod: "Cash", currencyCode: "ZAR", total: 999, totalConverted: 999, items: [], subtotal: 999, tax: 0 },
+    ],
+    customers: [],
+    staff: [
+      { id: "owner", name: "Ada", role: "owner", permissions },
+      { id: "ben", name: "Ben", role: "bartender", permissions: { ...permissions, adminAccess: false, viewSales: false } },
+    ],
+    createdAt: new Date("2026-11-29T08:00:00.000Z"),
+    ...overrides,
+  };
+}
+
+describe("cash-up and receiving screens", () => {
+  it("closes one cashier from that cashier's sales and will not close the day twice", async () => {
+    const user = userEvent.setup();
+    const saved: Array<{ config: { cashUps?: Array<{ status: string; staffId: string; currencies: Array<{ cashSales: number; expectedClosing: number; variance: number }> }> } }> = [];
+    render(<POSView tenant={tenant() as never} staffId="owner" onTenantChange={(next) => saved.push(next as never)} onSalePersisted={() => undefined} onAdmin={() => undefined} onClient={() => undefined} onLogout={() => undefined} />);
+
+    await user.click(screen.getByRole("button", { name: "Cash-up" }));
+    expect(screen.getByText("Cash R100.00")).toBeInTheDocument();
+    expect(screen.queryByText("Cash R999.00")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("ZAR openingFloat"), "50");
+    await user.type(screen.getByLabelText("ZAR actualClosing"), "150");
+    await user.click(screen.getByRole("button", { name: "Close cashier" }));
+
+    const closed = saved.at(-1)?.config.cashUps?.[0];
+    expect(closed?.status).toBe("completed");
+    expect(closed?.staffId).toBe("owner");
+    expect(closed?.currencies[0]).toMatchObject({ cashSales: 100, expectedClosing: 150, variance: 0 });
+
+    cleanup();
+    render(<POSView tenant={tenant({ config: { ...config, cashUps: saved.at(-1)?.config.cashUps } }) as never} staffId="owner" onTenantChange={() => undefined} onSalePersisted={() => undefined} onAdmin={() => undefined} onClient={() => undefined} onLogout={() => undefined} />);
+    await user.click(screen.getByRole("button", { name: "Cash-up" }));
+    expect(screen.getByRole("button", { name: "Adjust" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Close cashier" })).not.toBeInTheDocument();
+  });
+
+  it("receives stock once, keeps the selling price, and stores the purchase cost", async () => {
+    const user = userEvent.setup();
+    const saved: Array<{ menu: Array<{ id: string; stock: number; price: number; cost?: number }>; config: { stockMovements?: Array<{ supplier?: string; lines: Array<{ lineCost?: number; sellingPrice?: number }> }> } }> = [];
+    render(<AdminPanel tenant={tenant() as never} currentStaffId="owner" onTenantChange={(next) => saved.push(next as never)} onCredentialsUpdate={async () => undefined} onBack={() => undefined} />);
+
+    await user.click(screen.getByRole("button", { name: "Receive Stock" }));
+    await user.type(screen.getByLabelText("Supplier"), "Brewer");
+    await user.type(screen.getByLabelText("Beer received"), "6");
+    await user.clear(screen.getByLabelText("Beer unit cost"));
+    await user.type(screen.getByLabelText("Beer unit cost"), "11");
+    await user.click(screen.getByRole("button", { name: "Apply Session" }));
+
+    await waitFor(() => expect(saved.at(-1)?.menu.find((item) => item.id === "beer")).toMatchObject({ stock: 16, price: 30, cost: 11 }));
+    const receipt = saved.at(-1)?.config.stockMovements?.[0];
+    expect(receipt?.supplier).toBe("Brewer");
+    expect(receipt?.lines[0]).toMatchObject({ lineCost: 66, sellingPrice: 30 });
+  });
+});
