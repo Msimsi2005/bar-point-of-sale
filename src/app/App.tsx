@@ -14,7 +14,7 @@ import { TillPhoto, useOnline } from "./Feedback";
 import { postReceipt } from "../lib/receiving";
 import { cartAddedMessage } from "../lib/cartNotice";
 import { prepareProductImage } from "../lib/productImage";
-import { toast, Toaster } from "sonner";
+import { toast } from "sonner";
 import "sonner/dist/styles.css";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
@@ -3916,7 +3916,6 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
 
   return (
     <div className="pos-shell h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground select-none" style={{ fontFamily: "'Barlow', sans-serif" }}>
-      <Toaster theme="dark" position="top-center" offset={12} duration={2500} visibleToasts={3} closeButton={false} style={{ zIndex: 30, pointerEvents: "none" }} toastOptions={{ duration: 2500, className: "pos-toast", style: { pointerEvents: "none", background: "#1e1a14", color: "#f0e6d3", border: "1px solid rgba(74, 222, 128, 0.35)" } }} />
       <header className="flex items-center justify-between gap-3 flex-wrap px-4 sm:px-5 py-3 border-b border-border bg-card/60 backdrop-blur-sm z-10 shrink-0">
         <div className="flex items-center gap-2.5">
           <TenantBrandMark businessInfo={tenant.businessInfo} size="sm" />

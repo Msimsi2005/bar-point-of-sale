@@ -1,6 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { POSView } from "./App";
+import { TillToaster } from "./Feedback";
 
 const receiptTemplate = {
   headerLine1: "",
@@ -83,6 +84,8 @@ function till(stock = { black: 10, castle: 5, empty: 0 }, withTab = true) {
 
 function renderTill(stock?: { black: number; castle: number; empty: number }, withTab = true) {
   return render(
+    <>
+    <TillToaster />
     <POSView
       tenant={till(stock, withTab) as never}
       staffId="staff-1"
@@ -91,7 +94,8 @@ function renderTill(stock?: { black: number; castle: number; empty: number }, wi
       onAdmin={() => {}}
       onClient={() => {}}
       onLogout={() => {}}
-    />,
+    />
+    </>
   );
 }
 

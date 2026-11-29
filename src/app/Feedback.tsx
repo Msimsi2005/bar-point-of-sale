@@ -1,4 +1,5 @@
 import { Component, type ReactNode, useEffect, useState } from "react";
+import { Toaster } from "sonner";
 import { publicError } from "../lib/feedback";
 
 export class TillErrorBoundary extends Component<{ children: ReactNode }, { message: string }> {
@@ -38,6 +39,10 @@ export function useOnline() {
     };
   }, []);
   return online;
+}
+
+export function TillToaster() {
+  return <Toaster theme="dark" position="top-center" offset={12} duration={2500} visibleToasts={3} closeButton={false} style={{ zIndex: 30, pointerEvents: "none" }} toastOptions={{ duration: 2500, className: "pos-toast", style: { pointerEvents: "none", background: "#1e1a14", color: "#f0e6d3", border: "1px solid rgba(74, 222, 128, 0.35)" } }} />;
 }
 
 export function TillPhoto({ src, className }: { src: string; className?: string }) {
