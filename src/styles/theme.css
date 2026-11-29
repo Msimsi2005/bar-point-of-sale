@@ -196,6 +196,16 @@
   border-color: rgba(74, 222, 128, 0.35);
 }
 
+.pos-toast[data-type="success"] [data-icon] {
+  color: #4ade80;
+  animation: pos-check-in 180ms ease-out;
+}
+
+@keyframes pos-check-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .pos-toast[data-type="error"] {
   border-color: rgba(248, 113, 113, 0.4);
 }
