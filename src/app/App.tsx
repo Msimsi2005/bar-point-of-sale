@@ -1441,8 +1441,8 @@ function ReceiptModal({ sale, businessInfo, receiptTemplate, staffName, printers
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-      <div className="w-full max-w-[360px] max-h-[90vh] rounded-2xl border border-amber-900/30 bg-[#161210] shadow-2xl flex flex-col" style={{ fontFamily: "'Barlow', sans-serif" }}>
-        <div className="flex items-center justify-between px-5 py-4 border-b border-amber-900/20 shrink-0"><h2 className="font-bold" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>Receipt</h2><button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1 transition-colors"><X size={16} /></button></div>
+      <div className="w-full max-w-[360px] max-h-[90vh] rounded-2xl border border-border bg-card shadow-2xl flex flex-col" style={{ fontFamily: "'Barlow', sans-serif" }}>
+        <div className="flex items-center justify-between px-5 py-4 border-b border-border shrink-0"><h2 className="font-bold" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>Receipt</h2><button onClick={onClose} className="text-muted-foreground hover:text-foreground p-1 transition-colors"><X size={16} /></button></div>
         <div className="flex-1 overflow-y-auto px-5 py-4 text-sm">
           <div ref={printRef}>
             <h2>{businessInfo.name}</h2>
@@ -1479,7 +1479,7 @@ function ReceiptModal({ sale, businessInfo, receiptTemplate, staffName, printers
           </div>
           {printError && <p className="mt-3 text-xs text-amber-300">{printError}</p>}
         </div>
-        <div className="px-5 pb-5 pt-3 border-t border-amber-900/20 flex gap-2 shrink-0">
+        <div className="px-5 pb-5 pt-3 border-t border-border flex gap-2 shrink-0">
           <button onClick={handlePrint} disabled={printing} aria-busy={printing} className="flex-1 flex items-center justify-center gap-2 rounded-xl bg-primary text-primary-foreground py-3 text-sm font-bold hover:opacity-90 active:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}><Printer size={14} /> {printing ? "Opening print…" : printer ? `PRINT ${printer.name}` : "PRINT RECEIPT"}</button>
           <button onClick={onClose} className="flex-1 rounded-xl border border-border text-muted-foreground py-3 text-sm hover:text-foreground hover:bg-white/5 transition-colors">Skip</button>
         </div>
@@ -1596,8 +1596,8 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-      <div className="w-full max-w-[480px] max-h-[90vh] rounded-2xl border border-amber-900/30 bg-[#161210] shadow-2xl flex flex-col" style={{ fontFamily: "'Barlow', sans-serif" }}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-amber-900/20 shrink-0">
+      <div className="w-full max-w-[480px] max-h-[90vh] rounded-2xl border border-border bg-card shadow-2xl flex flex-col" style={{ fontFamily: "'Barlow', sans-serif" }}>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-border shrink-0">
           <div><p className="text-[10px] tracking-widest text-muted-foreground uppercase" style={{ fontFamily: "'DM Mono', monospace" }}>{tab.prepaid ? "Pre-Paid Tab" : "Checkout"}</p><h2 className="text-xl font-bold" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>{tab.name}</h2></div>
           <button onClick={onClose} className="p-2 text-muted-foreground hover:text-foreground transition-colors"><X size={18} /></button>
         </div>
@@ -1605,19 +1605,19 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
           <div className="px-6 pt-4 pb-2 max-h-28 overflow-y-auto space-y-1">
             {tab.orders.map((o) => <div key={o.menuItem.id} className="flex justify-between text-sm"><span className="text-muted-foreground">{o.qty}× {o.menuItem.name}</span><span style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(toBase(o.menuItem.price, o.menuItem.currencyCode, config.currencies) * o.qty, currency)}</span></div>)}
           </div>
-          <div className="mx-6 mt-2 mb-4 rounded-xl bg-white/3 border border-amber-900/10 px-4 py-3 space-y-1">
+          <div className="mx-6 mt-2 mb-4 rounded-xl bg-white/3 border border-border px-4 py-3 space-y-1">
             <div className="flex justify-between text-sm text-muted-foreground"><span>Subtotal</span><span style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(subtotal, currency)}</span></div>
             {tax > 0 && <div className="flex justify-between text-sm text-muted-foreground"><span>VAT ({config.vatRate}%)</span><span style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(tax, currency)}</span></div>}
             {!config.vatEnabled && <p className="text-xs text-muted-foreground flex items-center gap-1"><Info size={11} /> VAT disabled</p>}
-            <div className="flex justify-between font-bold border-t border-amber-900/15 pt-1.5 mt-1"><span className="text-foreground">Total</span><span className="text-primary text-lg" style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(total, currency)}</span></div>
+            <div className="flex justify-between font-bold border-t border-border pt-1.5 mt-1"><span className="text-foreground">Total</span><span className="text-primary text-lg" style={{ fontFamily: "'DM Mono', monospace" }}>{fmt(total, currency)}</span></div>
             {tab.prepaid && tab.prepaid > 0 && (
-              <div className={`flex justify-between text-sm font-bold pt-1 border-t border-amber-900/15 ${tab.prepaid >= totalConverted ? "text-green-400" : "text-red-400"}`}>
+              <div className={`flex justify-between text-sm font-bold pt-1 border-t border-border ${tab.prepaid >= totalConverted ? "text-green-400" : "text-red-400"}`}>
                 <span>{tab.prepaid >= totalConverted ? "Change Due" : "Balance Owed"}</span>
                 <span style={{ fontFamily: "'DM Mono', monospace" }}>{currency.symbol}{Math.abs(tab.prepaid - totalConverted).toFixed(2)}</span>
               </div>
             )}
             {customer && (
-              <div className="flex justify-between text-sm pt-1 border-t border-amber-900/15">
+              <div className="flex justify-between text-sm pt-1 border-t border-border">
                 <span className="text-muted-foreground">Customer Credit</span>
                 <span className={(customer.creditBalance ?? 0) < 0 ? "text-red-400" : (customer.creditBalance ?? 0) > 0 ? "text-green-400" : "text-muted-foreground"} style={{ fontFamily: "'DM Mono', monospace" }}>
                   {currency.symbol}{Math.abs(customer.creditBalance ?? 0).toFixed(2)} {(customer.creditBalance ?? 0) < 0 ? "(negative)" : (customer.creditBalance ?? 0) > 0 ? "(positive)" : "(clear)"}
@@ -1661,7 +1661,7 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
                     id={checkoutCreditorId}
                     value={selectedCustomerId}
                     onChange={(e) => setSelectedCustomerId(e.target.value)}
-                    className="w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50"
+                    className="w-full rounded-lg bg-popover border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50"
                   >
                     <option value="">Select creditor</option>
                     {tenant.customers.filter((c) => c.creditAllowed !== false).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
@@ -1680,7 +1680,7 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
                     value={accountAmountInput}
                     onChange={(e) => setAccountAmountInput(e.target.value)}
                     placeholder={`${currency.symbol}0.00`}
-                    className="w-full rounded-lg bg-white/5 border border-amber-900/20 px-4 py-3 text-foreground text-lg font-semibold focus:outline-none focus:border-primary/50 transition-colors"
+                    className="w-full rounded-lg bg-white/5 border border-border px-4 py-3 text-foreground text-lg font-semibold focus:outline-none focus:border-primary/50 transition-colors"
                     style={{ fontFamily: "'DM Mono', monospace" }}
                   />
                 </div>
@@ -1702,7 +1702,7 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
           {isCash && !isOnAccount && (
             <div className="px-6 mb-4">
               <label htmlFor={cashTenderedInputId} className="text-[10px] tracking-widest text-muted-foreground uppercase mb-2 block" style={{ fontFamily: "'DM Mono', monospace" }}>Cash Tendered ({currency.symbol})</label>
-              <input id={cashTenderedInputId} type="number" value={cashInput} onChange={(e) => setCashInput(e.target.value)} placeholder={`${currency.symbol}0.00`} className="w-full rounded-lg bg-white/5 border border-amber-900/20 px-4 py-3 text-foreground text-lg font-semibold focus:outline-none focus:border-primary/50 transition-colors" style={{ fontFamily: "'DM Mono', monospace" }} />
+              <input id={cashTenderedInputId} type="number" value={cashInput} onChange={(e) => setCashInput(e.target.value)} placeholder={`${currency.symbol}0.00`} className="w-full rounded-lg bg-white/5 border border-border px-4 py-3 text-foreground text-lg font-semibold focus:outline-none focus:border-primary/50 transition-colors" style={{ fontFamily: "'DM Mono', monospace" }} />
               {cashAmount >= saleAmount && cashInput && <div className="flex justify-between text-sm mt-2"><span className="text-muted-foreground">Change due</span><span className="text-green-400 font-bold" style={{ fontFamily: "'DM Mono', monospace" }}>{currency.symbol}{change.toFixed(2)}</span></div>}
               {cashInput && cashAmount < saleAmount && <div className="flex items-center gap-1 text-xs text-red-400 mt-2"><AlertCircle size={12} /> Short by {currency.symbol}{(saleAmount - cashAmount).toFixed(2)}</div>}
             </div>
@@ -1778,7 +1778,7 @@ export function NewTabModal({ tenant, onClose, onCreate }: { tenant: Tenant; onC
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-      <div className="w-full max-w-sm rounded-2xl border border-amber-900/30 bg-[#161210] shadow-2xl p-6" style={{ fontFamily: "'Barlow', sans-serif" }}>
+      <div className="w-full max-w-sm rounded-2xl border border-border bg-card shadow-2xl p-6" style={{ fontFamily: "'Barlow', sans-serif" }}>
         <h2 className="text-lg font-bold mb-4" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>Open New Tab</h2>
         <div className="space-y-3">
           <div>
@@ -1812,7 +1812,7 @@ export function NewTabModal({ tenant, onClose, onCreate }: { tenant: Tenant; onC
                 Only customers with credit allowed can be linked.
               </p>
               <label htmlFor={customerSelectId} className="text-xs text-muted-foreground mb-1 block">Link Creditor (optional)</label>
-              <select id={customerSelectId} value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">
+              <select id={customerSelectId} value={customerId} onChange={(e) => setCustomerId(e.target.value)} className="w-full rounded-lg bg-popover border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">
                 <option value="">— No Creditor Linked —</option>
                 {visibleCreditors.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
@@ -2103,7 +2103,7 @@ export function SalesSection({ sales, currency: displayCurrency, staff = [], men
       <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
         <div><h2 className="text-xl font-bold" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>Sales</h2><p className="text-xs text-muted-foreground">{filtered.length} transactions · {periodLabel}</p></div>
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center gap-1 rounded-lg border border-border bg-[#1a1510] px-1 py-1">
+          <div className="flex items-center gap-1 rounded-lg border border-border bg-popover px-1 py-1">
             <button onClick={() => setFilterMode("daily")} className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-all ${filterMode === "daily" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/10"}`}>Daily</button>
             <button onClick={() => setFilterMode("monthly")} className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-all ${filterMode === "monthly" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground hover:bg-white/10"}`}>Monthly</button>
           </div>
@@ -2116,7 +2116,7 @@ export function SalesSection({ sales, currency: displayCurrency, staff = [], men
                 if (filterMode === "daily") setSelectedDate(next);
                 else setSelectedMonth(next);
               }}
-              className="appearance-none rounded-lg bg-[#1a1510] border border-border pl-3 pr-8 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50 cursor-pointer"
+              className="appearance-none rounded-lg bg-popover border border-border pl-3 pr-8 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50 cursor-pointer"
             >
               {filterMode === "daily"
                 ? <>
@@ -2135,7 +2135,7 @@ export function SalesSection({ sales, currency: displayCurrency, staff = [], men
               aria-label="Cashier filter"
               value={selectedCashier}
               onChange={(e) => setSelectedCashier(e.target.value)}
-              className="appearance-none rounded-lg bg-[#1a1510] border border-border pl-3 pr-8 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50 cursor-pointer"
+              className="appearance-none rounded-lg bg-popover border border-border pl-3 pr-8 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50 cursor-pointer"
             >
               <option value="all">All Users</option>
               {cashierOptions.map((cashier) => <option key={cashier.id} value={cashier.id}>{cashier.name}</option>)}
@@ -2150,28 +2150,28 @@ export function SalesSection({ sales, currency: displayCurrency, staff = [], men
       </div>
       <div className="mb-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
         <label className="text-xs text-muted-foreground">Report granularity
-          <select aria-label="Report granularity" value={filterMode} onChange={(e) => setFilterMode(e.target.value as "daily" | "monthly")} className="mt-1 w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm text-foreground">
+          <select aria-label="Report granularity" value={filterMode} onChange={(e) => setFilterMode(e.target.value as "daily" | "monthly")} className="mt-1 w-full rounded-lg bg-popover border border-border px-3 py-2 text-sm text-foreground">
             <option value="daily">Daily</option>
             <option value="monthly">Monthly</option>
           </select>
         </label>
         <label className="text-xs text-muted-foreground">Range from
-          <input aria-label="Range from" type="date" value={rangeFrom} onChange={(e) => setRangeFrom(e.target.value)} className="mt-1 w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm text-foreground" />
+          <input aria-label="Range from" type="date" value={rangeFrom} onChange={(e) => setRangeFrom(e.target.value)} className="mt-1 w-full rounded-lg bg-popover border border-border px-3 py-2 text-sm text-foreground" />
         </label>
         <label className="text-xs text-muted-foreground">Range to
-          <input aria-label="Range to" type="date" value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} className="mt-1 w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm text-foreground" />
+          <input aria-label="Range to" type="date" value={rangeTo} onChange={(e) => setRangeTo(e.target.value)} className="mt-1 w-full rounded-lg bg-popover border border-border px-3 py-2 text-sm text-foreground" />
         </label>
         <label className="text-xs text-muted-foreground">Search table name
-          <input aria-label="Search table name" value={tableSearch} onChange={(e) => setTableSearch(e.target.value)} className="mt-1 w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm text-foreground" />
+          <input aria-label="Search table name" value={tableSearch} onChange={(e) => setTableSearch(e.target.value)} className="mt-1 w-full rounded-lg bg-popover border border-border px-3 py-2 text-sm text-foreground" />
         </label>
         <label className="text-xs text-muted-foreground">Sales scope filter
-          <select aria-label="Sales scope filter" value={salesScope} onChange={(e) => setSalesScope(e.target.value as "all" | "negative-only")} className="mt-1 w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm text-foreground">
+          <select aria-label="Sales scope filter" value={salesScope} onChange={(e) => setSalesScope(e.target.value as "all" | "negative-only")} className="mt-1 w-full rounded-lg bg-popover border border-border px-3 py-2 text-sm text-foreground">
             <option value="all">All sales</option>
             <option value="negative-only">Negative only</option>
           </select>
         </label>
         <label className="text-xs text-muted-foreground">Quick profit filter
-          <select aria-label="Quick profit filter" value={quickFilter} onChange={(e) => setQuickFilter(e.target.value as typeof quickFilter)} className="mt-1 w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm text-foreground">
+          <select aria-label="Quick profit filter" value={quickFilter} onChange={(e) => setQuickFilter(e.target.value as typeof quickFilter)} className="mt-1 w-full rounded-lg bg-popover border border-border px-3 py-2 text-sm text-foreground">
             <option value="none">None</option>
             <option value="this-month">This month</option>
             <option value="this-year">This year</option>
@@ -2235,7 +2235,7 @@ export function SalesSection({ sales, currency: displayCurrency, staff = [], men
         <div className="flex items-center justify-between gap-3 mb-3">
           <div className="flex items-center gap-2 flex-wrap">
             <p className="text-[10px] text-muted-foreground uppercase tracking-widest" style={{ fontFamily: "'DM Mono', monospace" }}>{trendLabel} Trend (Daily)</p>
-            <div className="flex items-center gap-1 rounded-lg border border-border bg-[#1a1510] px-1 py-1">
+            <div className="flex items-center gap-1 rounded-lg border border-border bg-popover px-1 py-1">
               {[{ id: "gross-profit", label: "Gross Profit" }, { id: "net-sales", label: "Net Sales" }, { id: "cogs", label: "COGS" }].map((metric) => (
                 <button
                   key={metric.id}
@@ -2292,7 +2292,7 @@ export function SalesSection({ sales, currency: displayCurrency, staff = [], men
                   const y = 145 - barHeight;
                   return (
                     <g key={`${item.name}-${i}`}>
-                      <rect x={x} y={y} width={44} height={barHeight} rx={4} fill="rgba(200,130,58,0.85)" />
+                      <rect x={x} y={y} width={44} height={barHeight} rx={4} fill="rgba(240,230,211,0.85)" />
                       <text x={x + 22} y={140} textAnchor="middle" fill="rgba(255,255,255,0.65)" fontSize="9">{item.name.slice(0, 8)}</text>
                       <text x={x + 22} y={Math.max(14, y - 4)} textAnchor="middle" fill="rgba(255,255,255,0.85)" fontSize="9">{item.qty}</text>
                     </g>
@@ -2959,7 +2959,7 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                                 onChange={(e) => {
                                   setStockSession((prev) => ({ ...prev, [item.id]: { ...(prev[item.id] ?? { received: 0, damaged: 0 }), currencyCode: e.target.value } }));
                                 }}
-                                className="w-full rounded-lg bg-[#1a1510] border border-border px-2 py-1.5 text-xs text-foreground focus:outline-none focus:border-primary/50"
+                                className="w-full rounded-lg bg-popover border border-border px-2 py-1.5 text-xs text-foreground focus:outline-none focus:border-primary/50"
                               >
                                 {config.currencies.filter((c) => c.enabled).map((c) => <option key={c.code} value={c.code}>{c.code} ({c.symbol})</option>)}
                               </select>
@@ -3124,8 +3124,8 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     {pictureField}
                     <div><label className="text-xs text-muted-foreground mb-1 block">Name *</label><input value={productForm.name} onChange={(e) => setProductForm({...productForm, name: e.target.value})} placeholder="Product name" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50" /></div>
-                    <div><label className="text-xs text-muted-foreground mb-1 block">Category</label><select value={productForm.category} onChange={(e) => setProductForm({...productForm, category: e.target.value})} className="w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{enabledCats.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
-                    <div><label className="text-xs text-muted-foreground mb-1 block">Currency</label><select value={productForm.currencyCode ?? config.defaultCurrencyCode} onChange={(e) => setProductForm({...productForm, currencyCode: e.target.value})} className="w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{config.currencies.filter((c) => c.enabled).map((c) => <option key={c.code} value={c.code}>{c.code} — {c.symbol} (1 ZAR = {c.rate})</option>)}</select></div>
+                    <div><label className="text-xs text-muted-foreground mb-1 block">Category</label><select value={productForm.category} onChange={(e) => setProductForm({...productForm, category: e.target.value})} className="w-full rounded-lg bg-popover border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{enabledCats.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+                    <div><label className="text-xs text-muted-foreground mb-1 block">Currency</label><select value={productForm.currencyCode ?? config.defaultCurrencyCode} onChange={(e) => setProductForm({...productForm, currencyCode: e.target.value})} className="w-full rounded-lg bg-popover border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{config.currencies.filter((c) => c.enabled).map((c) => <option key={c.code} value={c.code}>{c.code} — {c.symbol} (1 ZAR = {c.rate})</option>)}</select></div>
                     <div><label className="text-xs text-muted-foreground mb-1 block">Price ({config.currencies.find((c) => c.code === (productForm.currencyCode ?? config.defaultCurrencyCode))?.symbol ?? defaultCurrency(config).symbol}) *</label><input type="number" min="0" value={productForm.price || ""} onChange={(e) => setProductForm({...productForm, price: parseFloat(e.target.value)||0})} placeholder="0.00" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50" /></div>
                     <div><label className="text-xs text-muted-foreground mb-1 block">Cost ({config.currencies.find((c) => c.code === (productForm.currencyCode ?? config.defaultCurrencyCode))?.symbol ?? defaultCurrency(config).symbol})</label><input type="number" min="0" value={productForm.cost || ""} onChange={(e) => setProductForm({...productForm, cost: parseFloat(e.target.value)||0})} placeholder="0.00" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50" /></div>
                     <div><label className="text-xs text-muted-foreground mb-1 block">Stock (-1 = ∞)</label><input type="number" min="-1" value={productForm.stock} onChange={(e) => setProductForm({...productForm, stock: parseInt(e.target.value)??-1})} className="w-full rounded-lg bg-white/5 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50" /></div>
@@ -3148,8 +3148,8 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 py-2">
                     {pictureField}
                     <div><label className="text-xs text-muted-foreground mb-1 block">Name *</label><input autoFocus value={productForm.name} onChange={(e) => setProductForm({...productForm, name: e.target.value})} placeholder="Product name" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50" /></div>
-                    <div><label className="text-xs text-muted-foreground mb-1 block">Category</label><select value={productForm.category} onChange={(e) => setProductForm({...productForm, category: e.target.value})} className="w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{enabledCats.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
-                    <div><label className="text-xs text-muted-foreground mb-1 block">Currency</label><select value={productForm.currencyCode ?? config.defaultCurrencyCode} onChange={(e) => setProductForm({...productForm, currencyCode: e.target.value})} className="w-full rounded-lg bg-[#1a1510] border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{config.currencies.filter((c) => c.enabled).map((c) => <option key={c.code} value={c.code}>{c.code} — {c.symbol} (1 ZAR = {c.rate})</option>)}</select></div>
+                    <div><label className="text-xs text-muted-foreground mb-1 block">Category</label><select value={productForm.category} onChange={(e) => setProductForm({...productForm, category: e.target.value})} className="w-full rounded-lg bg-popover border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{enabledCats.map((c) => <option key={c} value={c}>{c}</option>)}</select></div>
+                    <div><label className="text-xs text-muted-foreground mb-1 block">Currency</label><select value={productForm.currencyCode ?? config.defaultCurrencyCode} onChange={(e) => setProductForm({...productForm, currencyCode: e.target.value})} className="w-full rounded-lg bg-popover border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50">{config.currencies.filter((c) => c.enabled).map((c) => <option key={c.code} value={c.code}>{c.code} — {c.symbol} (1 ZAR = {c.rate})</option>)}</select></div>
                     <div><label className="text-xs text-muted-foreground mb-1 block">Price ({config.currencies.find((c) => c.code === (productForm.currencyCode ?? config.defaultCurrencyCode))?.symbol ?? defaultCurrency(config).symbol}) *</label><input type="number" min="0" value={productForm.price || ""} onChange={(e) => setProductForm({...productForm, price: parseFloat(e.target.value)||0})} placeholder="0.00" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50" /></div>
                     <div><label className="text-xs text-muted-foreground mb-1 block">Cost ({config.currencies.find((c) => c.code === (productForm.currencyCode ?? config.defaultCurrencyCode))?.symbol ?? defaultCurrency(config).symbol})</label><input type="number" min="0" value={productForm.cost || ""} onChange={(e) => setProductForm({...productForm, cost: parseFloat(e.target.value)||0})} placeholder="0.00" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50" /></div>
                     <div><label className="text-xs text-muted-foreground mb-1 block">Stock (-1 = ∞)</label><input type="number" min="-1" value={productForm.stock} onChange={(e) => setProductForm({...productForm, stock: parseInt(e.target.value)??-1})} className="w-full rounded-lg bg-white/5 border border-border px-3 py-2.5 text-sm text-foreground focus:outline-none focus:border-primary/50" /></div>
@@ -3181,7 +3181,7 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                       <tr key={item.id} className="border-b border-border/50 hover:bg-white/3">
                         <td className="px-4 py-2.5">
                           <div className="flex items-center gap-2">
-                            {item.image && <img src={item.image} alt="" className="h-9 w-9 rounded-md object-contain bg-[radial-gradient(ellipse_at_center,rgba(200,130,58,0.35),transparent_70%)]" />}
+                            {item.image && <img src={item.image} alt="" className="h-9 w-9 rounded-md object-contain bg-[radial-gradient(ellipse_at_center,rgba(240,230,211,0.16),transparent_70%)]" />}
                             <div className="min-w-0">
                               <p className="text-sm font-medium">{item.name}</p>
                               <p className="text-xs text-muted-foreground truncate max-w-[200px]">{item.description}</p>
@@ -3248,7 +3248,7 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
               </div>
               <div className="rounded-xl border border-dashed border-border p-4">
                 <p className="text-xs text-muted-foreground mb-3 uppercase tracking-widest" style={{ fontFamily: "'DM Mono', monospace" }}>Add Custom</p>
-                <div className="flex gap-2 mb-2"><input value={newPayName} onChange={(e)=>setNewPayName(e.target.value)} placeholder="Method name" className="flex-1 rounded-lg bg-white/5 border border-border px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50" /><select value={newPayIcon} onChange={(e)=>setNewPayIcon(e.target.value)} className="rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm text-foreground focus:outline-none"><option value="card">💳 Card</option><option value="cash">💵 Cash</option><option value="qr">📱 QR</option><option value="bank">🏦 Bank</option><option value="mobile">📲 Mobile</option><option value="bitcoin">₿ Crypto</option><option value="zap">⚡ Other</option></select></div>
+                <div className="flex gap-2 mb-2"><input value={newPayName} onChange={(e)=>setNewPayName(e.target.value)} placeholder="Method name" className="flex-1 rounded-lg bg-white/5 border border-border px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50" /><select value={newPayIcon} onChange={(e)=>setNewPayIcon(e.target.value)} className="rounded-lg bg-popover border border-border px-3 py-2 text-sm text-foreground focus:outline-none"><option value="card">💳 Card</option><option value="cash">💵 Cash</option><option value="qr">📱 QR</option><option value="bank">🏦 Bank</option><option value="mobile">📲 Mobile</option><option value="bitcoin">₿ Crypto</option><option value="zap">⚡ Other</option></select></div>
                 <button onClick={()=>{if(!newPayName.trim())return;updateConfig({paymentMethods:[...config.paymentMethods,{id:uid(),name:newPayName.trim(),icon:newPayIcon,enabled:true,custom:true}]});setNewPayName("");}} disabled={!newPayName.trim()} className="w-full rounded-lg bg-primary/15 border border-primary/25 text-primary py-2 text-sm font-semibold hover:bg-primary/20 disabled:opacity-30">+ Add</button>
               </div>
             </div>
@@ -3335,7 +3335,7 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                 <p className="text-xs text-muted-foreground mb-3 uppercase tracking-widest" style={{ fontFamily: "'DM Mono', monospace" }}>Add User</p>
                 <div className="space-y-2">
                   <input value={newStaffName} onChange={(e)=>setNewStaffName(e.target.value)} placeholder="Full name" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50" />
-                  <div className="flex gap-2"><input value={newStaffPin} onChange={(e)=>setNewStaffPin(e.target.value.replace(/\D/g,"").slice(0,4))} placeholder="4-digit PIN" maxLength={4} className="flex-1 rounded-lg bg-white/5 border border-border px-3 py-2 text-sm text-foreground focus:outline-none" style={{ fontFamily: "'DM Mono', monospace" }} /><select value={newStaffRole} onChange={(e)=>setNewStaffRole(e.target.value as StaffMember["role"])} className="rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm text-foreground focus:outline-none"><option value="bartender">Bartender</option><option value="manager">Manager</option></select></div>
+                  <div className="flex gap-2"><input value={newStaffPin} onChange={(e)=>setNewStaffPin(e.target.value.replace(/\D/g,"").slice(0,4))} placeholder="4-digit PIN" maxLength={4} className="flex-1 rounded-lg bg-white/5 border border-border px-3 py-2 text-sm text-foreground focus:outline-none" style={{ fontFamily: "'DM Mono', monospace" }} /><select value={newStaffRole} onChange={(e)=>setNewStaffRole(e.target.value as StaffMember["role"])} className="rounded-lg bg-popover border border-border px-3 py-2 text-sm text-foreground focus:outline-none"><option value="bartender">Bartender</option><option value="manager">Manager</option></select></div>
                   <button onClick={()=>{if(!newStaffName.trim()||newStaffPin.length!==4)return;update({staff:[...tenant.staff,{id:uid(),name:newStaffName.trim(),pin:newStaffPin,role:newStaffRole,permissions:defaultPermissionsForRole(newStaffRole)}]});setNewStaffName("");setNewStaffPin("");setNewStaffRole("bartender");}} disabled={!newStaffName.trim()||newStaffPin.length!==4} className="w-full rounded-lg bg-primary/15 border border-primary/25 text-primary py-2 text-sm font-semibold hover:bg-primary/20 disabled:opacity-30">+ Add Business User</button>
                 </div>
               </div>
@@ -3516,7 +3516,7 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                     <div className="space-y-1.5">
                       <input value={newPrinterName} onChange={(e) => setNewPrinterName(e.target.value)} placeholder="Printer name" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50" />
                       <div className="flex gap-2">
-                        <select value={newPrinterConnection} onChange={(e) => setNewPrinterConnection(e.target.value as HardwareDevice["connection"])} className="rounded-lg bg-[#1a1510] border border-border px-2 py-2 text-xs text-foreground focus:outline-none">
+                        <select value={newPrinterConnection} onChange={(e) => setNewPrinterConnection(e.target.value as HardwareDevice["connection"])} className="rounded-lg bg-popover border border-border px-2 py-2 text-xs text-foreground focus:outline-none">
                           <option value="usb">USB</option><option value="network">Network</option><option value="bluetooth">Bluetooth</option>
                         </select>
                         <input value={newPrinterTarget} onChange={(e) => setNewPrinterTarget(e.target.value)} placeholder="IP / Port / Device" className="flex-1 rounded-lg bg-white/5 border border-border px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary/50" />
@@ -3547,7 +3547,7 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                     <div className="space-y-1.5">
                       <input value={newScannerName} onChange={(e) => setNewScannerName(e.target.value)} placeholder="Scanner name" className="w-full rounded-lg bg-white/5 border border-border px-3 py-2 text-sm text-foreground focus:outline-none focus:border-primary/50" />
                       <div className="flex gap-2">
-                        <select value={newScannerConnection} onChange={(e) => setNewScannerConnection(e.target.value as HardwareDevice["connection"])} className="rounded-lg bg-[#1a1510] border border-border px-2 py-2 text-xs text-foreground focus:outline-none">
+                        <select value={newScannerConnection} onChange={(e) => setNewScannerConnection(e.target.value as HardwareDevice["connection"])} className="rounded-lg bg-popover border border-border px-2 py-2 text-xs text-foreground focus:outline-none">
                           <option value="usb">USB</option><option value="network">Network</option><option value="bluetooth">Bluetooth</option>
                         </select>
                         <input value={newScannerTarget} onChange={(e) => setNewScannerTarget(e.target.value)} placeholder="IP / Port / Device" className="flex-1 rounded-lg bg-white/5 border border-border px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary/50" />
@@ -3670,7 +3670,7 @@ function ClientDisplay({ activeTab, tenant, onBack }: { activeTab: Tab | null; t
   return (
     <div className="h-screen w-screen bg-background flex flex-col items-center justify-center relative overflow-hidden" style={{ fontFamily: "'Barlow', sans-serif" }}>
       <button onClick={onBack} className="absolute top-4 left-4 flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors"><ArrowLeft size={14} /> Back to POS</button>
-      <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: "radial-gradient(circle at 2px 2px, #c8823a 1px, transparent 0)", backgroundSize: "40px 40px" }} />
+      <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: "radial-gradient(circle at 2px 2px, #f0e6d3 1px, transparent 0)", backgroundSize: "40px 40px" }} />
       <div className="text-center mb-10">
         <TenantBrandMark businessInfo={tenant.businessInfo} size="lg" className="mx-auto mb-3" />
         <h1 className="text-4xl font-black tracking-wider" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>{tenant.businessInfo.name.toUpperCase()}</h1>
@@ -3678,7 +3678,7 @@ function ClientDisplay({ activeTab, tenant, onBack }: { activeTab: Tab | null; t
       </div>
       {activeTab ? (
         <div className="w-full max-w-md px-6">
-          <div className="rounded-2xl border border-amber-900/25 bg-card/60 backdrop-blur-sm overflow-hidden">
+          <div className="rounded-2xl border border-border bg-card/60 backdrop-blur-sm overflow-hidden">
             <div className="px-6 py-4 border-b border-border flex justify-between items-center">
               <div><p className="text-xs text-muted-foreground tracking-widest uppercase" style={{ fontFamily: "'DM Mono', monospace" }}>Order</p><p className="text-xl font-bold" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>{activeTab.name}</p></div>
               {prepaid > 0 && <div className="text-right"><p className="text-[10px] text-muted-foreground uppercase tracking-widest" style={{ fontFamily: "'DM Mono', monospace" }}>Prepaid</p><p className="text-lg font-bold text-green-400" style={{ fontFamily: "'DM Mono', monospace" }}>{configuredCurrency.symbol}{prepaid.toFixed(2)}</p></div>}
@@ -3967,7 +3967,7 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
                   <button key={item.id} aria-label={`Add ${item.name}`} onClick={() => addToOrder(item)} disabled={dis}
                     className={`group relative text-left rounded-xl border p-3 transition-colors active:bg-primary/10 ${negativeSales ? "border-red-500/50 bg-red-950/25 ring-1 ring-red-500/40" : oos ? "border-amber-500/40 bg-amber-950/20 ring-1 ring-amber-500/30" : dis ? "border-border/50 bg-card/40 opacity-50 cursor-not-allowed" : oqty > 0 ? "border-primary/40 bg-primary/5 hover:border-primary/50 cursor-pointer" : "border-border bg-card hover:border-primary/30 hover:bg-primary/5 cursor-pointer"}`}>
                     {item.image && (
-                      <div className="relative mb-2 h-28 rounded-lg overflow-hidden bg-[radial-gradient(ellipse_at_center,rgba(200,130,58,0.42),transparent_68%)]">
+                      <div className="relative mb-2 h-28 rounded-lg overflow-hidden bg-[radial-gradient(ellipse_at_center,rgba(240,230,211,0.16),transparent_68%)]">
                         <TillPhoto src={item.image} className="h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.55)]" />
                       </div>
                     )}
@@ -4121,14 +4121,14 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
         };
         return (
           <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4">
-            <div autoFocus tabIndex={-1} onKeyDown={(event) => { if (event.key === "Escape") requestCloseCashUp(); }} className="w-full sm:max-w-3xl max-h-[100vh] sm:max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-border bg-[#161210] p-4 sm:p-5 outline-none">
+            <div autoFocus tabIndex={-1} onKeyDown={(event) => { if (event.key === "Escape") requestCloseCashUp(); }} className="w-full sm:max-w-3xl max-h-[100vh] sm:max-h-[90vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-border bg-card p-4 sm:p-5 outline-none">
               <div className="flex items-center justify-between gap-3 mb-4">
                 <h2 className="text-xl font-bold" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>Daily cash-up</h2>
                 <button onClick={requestCloseCashUp} className="text-muted-foreground hover:text-foreground" aria-label="Close cash-up"><X size={18} /></button>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-4">
                 <input type="date" aria-label="Business date" value={cashDate} onChange={(event) => { setCashDate(event.target.value); setCashCounts({}); cashLock.current.release(); setCashClosing(false); setAdjustingId(null); setCashError(""); }} className="rounded-lg bg-white/5 border border-border px-3 py-2 text-sm" />
-                <select aria-label="Cashier" value={cashierId} onChange={(event) => { setCashStaffId(event.target.value); setCashCounts({}); cashLock.current.release(); setCashClosing(false); setAdjustingId(null); setCashError(""); }} disabled={!permissions.viewSales} className="rounded-lg bg-[#1a1510] border border-border px-3 py-2 text-sm">
+                <select aria-label="Cashier" value={cashierId} onChange={(event) => { setCashStaffId(event.target.value); setCashCounts({}); cashLock.current.release(); setCashClosing(false); setAdjustingId(null); setCashError(""); }} disabled={!permissions.viewSales} className="rounded-lg bg-popover border border-border px-3 py-2 text-sm">
                   {(permissions.viewSales ? tenant.staff : tenant.staff.filter((member) => member.id === staffId)).map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
                 </select>
               </div>
