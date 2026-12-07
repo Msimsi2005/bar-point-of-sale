@@ -142,10 +142,13 @@ describe("cart notifications", () => {
 
     await user.click(screen.getByRole("button", { name: "Add Black Label" }));
     expect(screen.getByText("1 Black Label has been added to the cart.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Add Black Label" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Add Black Label" }));
+    expect(screen.getByText("Black Label could not be added. Not enough stock.")).toBeInTheDocument();
+    expect(screen.getAllByText("1 Black Label has been added to the cart.")).toHaveLength(1);
 
     await user.type(screen.getByLabelText("Scan product"), "Black Label{Enter}");
-    expect(screen.getByText("Black Label could not be added. Not enough stock.")).toBeInTheDocument();
+    expect(screen.getAllByText("Black Label could not be added. Not enough stock.")).toHaveLength(2);
     expect(screen.getAllByText("1 Black Label has been added to the cart.")).toHaveLength(1);
     expect(screen.getByLabelText("Quantity 1")).toBeInTheDocument();
 
@@ -164,8 +167,11 @@ describe("cart notifications", () => {
   it("does not confirm an add when no tab is open, and opening payment adds nothing", async () => {
     const user = userEvent.setup();
     const closed = renderTill(undefined, false);
-    await user.type(screen.getByLabelText("Scan product"), "Castle Lager{Enter}");
+    await user.click(screen.getByRole("button", { name: "Add Castle Lager" }));
     expect(screen.getByText("Open a tab before adding a product.")).toBeInTheDocument();
+    expect(addedNotes()).toHaveLength(0);
+    await user.type(screen.getByLabelText("Scan product"), "Castle Lager{Enter}");
+    expect(screen.getAllByText("Open a tab before adding a product.")).toHaveLength(2);
     expect(addedNotes()).toHaveLength(0);
     closed.unmount();
 
