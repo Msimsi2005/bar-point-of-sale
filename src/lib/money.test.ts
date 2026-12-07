@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { businessDateKey, customerCreditDelta, fromBase, splitVat, toBase } from "./money";
+import { businessDateKey, creditAfterClear, customerCreditDelta, fromBase, splitVat, toBase } from "./money";
 
 const rates = [
   { code: "ZAR", rate: 1 },
@@ -33,6 +33,14 @@ describe("money", () => {
     expect(customerCreditDelta("on-account", 115, 0)).toBe(-115);
     expect(customerCreditDelta("settlement", 0, 40)).toBe(40);
     expect(customerCreditDelta("deposit", 0, 25)).toBe(25);
+  });
+
+  it("clears any amount and keeps the balance that is left", () => {
+    expect(creditAfterClear(-50, 20)).toBe(-30);
+    expect(creditAfterClear(-50, 50)).toBe(0);
+    expect(creditAfterClear(-50, 80)).toBe(30);
+    expect(creditAfterClear(40, 15)).toBe(25);
+    expect(creditAfterClear(0, 10)).toBe(0);
   });
 
   it("groups late Johannesburg sales on the local date", () => {

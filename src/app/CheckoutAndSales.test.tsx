@@ -262,6 +262,7 @@ describe("PaymentModal", () => {
 
     await user.click(screen.getByRole("button", { name: "Settlement" }));
     await user.type(screen.getByLabelText(/Settlement Amount/i), "40");
+    expect(screen.getByText("Left R10.00 (still owed)")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Card" }));
     await user.click(screen.getByRole("button", { name: /SETTLE R40\.00/i }));
 

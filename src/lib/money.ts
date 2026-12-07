@@ -53,6 +53,16 @@ export function customerCreditDelta(action: AccountAction, baseTotal: number, ac
   return 0;
 }
 
+/** Take `amount` off a credit balance and keep what is left. Debt is paid down; a deposit is used down. */
+export function creditAfterClear(balance: number, amount: number) {
+  const pay = roundMoney(Math.abs(amount));
+  const current = roundMoney(balance);
+  if (!Number.isFinite(pay) || pay === 0) return current;
+  if (current < 0) return roundMoney(current + pay);
+  if (current > 0) return roundMoney(current - pay);
+  return current;
+}
+
 export function businessDateKey(date: Date) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: JOHANNESBURG,
