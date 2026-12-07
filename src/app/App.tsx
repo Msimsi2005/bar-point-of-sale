@@ -6,7 +6,7 @@ import {
   apiStartStaffSession, apiLogout,
 } from "../lib/api";
 import { API_BASE } from "../lib/supabase";
-import { businessDateKey, businessMonthKey, customerCreditDelta, fromBase, splitVat, toBase } from "../lib/money";
+import { businessDateKey, businessMonthKey, creditAfterClear, customerCreditDelta, fromBase, splitVat, toBase } from "../lib/money";
 import { summarizeCashUp, submitCashUp, type CashUpRecord } from "../lib/cashup";
 import { normalizeAuditLog, type AuditEntry } from "../lib/audit";
 import { chargeKeyChanged, createClickLock, publicError, reuseSaleId } from "../lib/feedback";
@@ -1526,6 +1526,9 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
   const totalConverted = fromBase(total, currency.code, config.currencies);
   const customer = tenant.customers.find((c) => c.id === selectedCustomerId) ?? null;
   const accountAmount = Math.max(0, parseFloat(accountAmountInput) || 0);
+  const settlementLeft = customer
+    ? roundMoney((customer.creditBalance ?? 0) + customerCreditDelta("settlement", 0, toBase(accountAmount, currency.code, config.currencies)))
+    : 0;
   const cashAmount = parseFloat(cashInput) || 0;
   const isSettlement = accountMode === "settlement";
   const isDeposit = accountMode === "deposit";
@@ -1683,6 +1686,11 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
                     className="w-full rounded-lg bg-white/5 border border-border px-4 py-3 text-foreground text-lg font-semibold focus:outline-none focus:border-primary/50 transition-colors"
                     style={{ fontFamily: "'DM Mono', monospace" }}
                   />
+                  {isSettlement && customer && (
+                    <p className="mt-2 text-[10px] text-muted-foreground" style={{ fontFamily: "'DM Mono', monospace" }}>
+                      Left {currency.symbol}{Math.abs(settlementLeft).toFixed(2)} {settlementLeft < 0 ? "(still owed)" : settlementLeft > 0 ? "(credit left)" : "(clear)"}
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -2364,6 +2372,8 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
   const [newCustName, setNewCustName] = useState(""); const [newCustEmail, setNewCustEmail] = useState(""); const [newCustPhone, setNewCustPhone] = useState(""); const [editingCust, setEditingCust] = useState<Customer | null>(null);
   const [editingBalanceCustomerId, setEditingBalanceCustomerId] = useState<string | null>(null);
   const [editingBalanceInput, setEditingBalanceInput] = useState("");
+  const [clearingCreditId, setClearingCreditId] = useState<string | null>(null);
+  const [clearCreditInput, setClearCreditInput] = useState("");
   const [newPrinterName, setNewPrinterName] = useState("");
   const [newPrinterConnection, setNewPrinterConnection] = useState<HardwareDevice["connection"]>("usb");
   const [newPrinterTarget, setNewPrinterTarget] = useState("");
@@ -2476,8 +2486,27 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
   function startBalanceEdit(customerId: string) {
     const customer = tenant.customers.find((c) => c.id === customerId);
     if (!customer) return;
+    setClearingCreditId(null);
+    setClearCreditInput("");
     setEditingBalanceCustomerId(customerId);
     setEditingBalanceInput((customer.creditBalance ?? 0).toFixed(2));
+  }
+
+  function startCreditClear(customerId: string) {
+    setEditingBalanceCustomerId(null);
+    setEditingBalanceInput("");
+    setClearingCreditId(customerId);
+    setClearCreditInput("");
+  }
+
+  function applyCreditClear(customerId: string) {
+    const customer = tenant.customers.find((c) => c.id === customerId);
+    const amount = Number.parseFloat(clearCreditInput.trim());
+    if (!customer || !Number.isFinite(amount) || amount <= 0 || amount > 1_000_000) return;
+    const next = creditAfterClear(customer.creditBalance ?? 0, amount);
+    update({ customers: tenant.customers.map((c) => c.id === customerId ? { ...c, creditBalance: next } : c) });
+    setClearingCreditId(null);
+    setClearCreditInput("");
   }
 
   function cancelBalanceEdit() {
@@ -3364,6 +3393,9 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                     const credit = c.creditBalance ?? 0;
                     const creditState = customerCreditState(credit);
                     const isEditingBalance = editingBalanceCustomerId === c.id;
+                    const isClearingCredit = clearingCreditId === c.id;
+                    const clearAmount = Number.parseFloat(clearCreditInput);
+                    const creditLeft = isClearingCredit && Number.isFinite(clearAmount) ? creditAfterClear(credit, clearAmount) : credit;
                     return (
                       <div key={c.id} className="flex items-center gap-3 rounded-xl border border-border bg-card/30 px-4 py-3">
                         <div className="w-8 h-8 rounded-full bg-primary/15 flex items-center justify-center shrink-0"><span className="text-primary text-sm font-bold">{c.name[0]}</span></div>
@@ -3390,7 +3422,26 @@ export function AdminPanel({ tenant, currentStaffId, onTenantChange, onCredentia
                         ) : (
                           <button onClick={() => startBalanceEdit(c.id)} className="rounded border border-primary/30 px-2 py-1 text-[10px] text-primary hover:bg-primary/10">Update Balance</button>
                         )}
-                        <button onClick={()=>update({customers:tenant.customers.map((cu)=>cu.id===c.id?{...cu,creditBalance:0}:cu)})} className="rounded border border-border px-2 py-1 text-[10px] text-muted-foreground hover:text-foreground">Clear</button>
+                        {isClearingCredit ? (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              aria-label={`Clear amount for ${c.name}`}
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={clearCreditInput}
+                              onChange={(e) => setClearCreditInput(e.target.value)}
+                              placeholder="Amount"
+                              className="w-20 rounded border border-border bg-white/5 px-2 py-1 text-[10px] text-foreground focus:outline-none focus:border-primary/50"
+                              style={{ fontFamily: "'DM Mono', monospace" }}
+                            />
+                            <span className="text-[10px] text-muted-foreground whitespace-nowrap" style={{ fontFamily: "'DM Mono', monospace" }}>Left {defaultCurrency(config).symbol}{Math.abs(creditLeft).toFixed(2)} · {customerCreditState(creditLeft).label}</span>
+                            <button onClick={() => applyCreditClear(c.id)} disabled={!Number.isFinite(clearAmount) || clearAmount <= 0} className="rounded border border-primary/40 px-2 py-1 text-[10px] text-primary hover:bg-primary/10 disabled:opacity-40">Apply</button>
+                            <button onClick={() => { setClearingCreditId(null); setClearCreditInput(""); }} className="rounded border border-border px-2 py-1 text-[10px] text-muted-foreground hover:text-foreground">Cancel</button>
+                          </div>
+                        ) : (
+                          <button onClick={() => startCreditClear(c.id)} className="rounded border border-border px-2 py-1 text-[10px] text-muted-foreground hover:text-foreground">Clear</button>
+                        )}
                         <button onClick={()=>update({customers:tenant.customers.map((cu)=>cu.id===c.id?{...cu,creditAllowed:!(cu.creditAllowed ?? true)}:cu)})} className={`rounded border px-2 py-1 text-[10px] ${(c.creditAllowed ?? true) ? "text-green-400 border-green-400/30 hover:bg-green-400/10" : "text-muted-foreground border-border hover:text-foreground"}`}>{(c.creditAllowed ?? true) ? "Credit ✓" : "No Credit"}</button>
                         <button onClick={()=>{setEditingCust(c);setNewCustName(c.name);setNewCustEmail(c.email);setNewCustPhone(c.phone);}} className="p-1.5 text-muted-foreground hover:text-primary"><Edit2 size={13} /></button>
                         <button onClick={()=>update({customers:tenant.customers.filter((cu)=>cu.id!==c.id)})} className="p-1.5 text-muted-foreground hover:text-red-400"><Trash2 size={13} /></button>

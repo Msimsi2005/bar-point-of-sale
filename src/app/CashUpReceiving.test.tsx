@@ -128,6 +128,20 @@ describe("cash-up and receiving screens", () => {
     expect(screen.queryByText(/OLD-FIRST/)).not.toBeInTheDocument();
   });
 
+  it("clears part of a customer's credit and keeps the amount left", async () => {
+    const user = userEvent.setup();
+    const saved: Array<{ customers: Array<{ id: string; creditBalance?: number }> }> = [];
+    render(<AdminPanel tenant={tenant({ customers: [{ id: "alex", name: "Alex", email: "", phone: "", totalSpent: 0, visits: 0, notes: "", creditBalance: -50, creditAllowed: true }] }) as never} currentStaffId="owner" onTenantChange={(next) => saved.push(next as never)} onCredentialsUpdate={async () => undefined} onBack={() => undefined} />);
+
+    await user.click(screen.getByRole("button", { name: "Customers" }));
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await user.type(screen.getByLabelText("Clear amount for Alex"), "20");
+    expect(screen.getByText("Left R30.00 · Negative")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(saved.at(-1)?.customers.find((customer) => customer.id === "alex")?.creditBalance).toBe(-30);
+  });
+
   it("shows the saved audit entry to an owner", async () => {
     const user = userEvent.setup();
     render(<AdminPanel tenant={tenant() as never} currentStaffId="owner" onTenantChange={() => undefined} onCredentialsUpdate={async () => undefined} onBack={() => undefined} />);
