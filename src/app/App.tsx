@@ -2293,7 +2293,7 @@ export function SalesSection({ sales, currency: displayCurrency, staff = [], men
                   return (
                     <g key={`${item.name}-${i}`}>
                       <rect x={x} y={y} width={44} height={barHeight} rx={4} fill="rgba(240,230,211,0.85)" />
-                      <text x={x + 22} y={140} textAnchor="middle" fill="rgba(255,255,255,0.65)" fontSize="9">{item.name.slice(0, 8)}</text>
+                      <text x={x + 22} y={160} textAnchor="middle" fill="#f0e6d3" fontSize="9">{item.name.slice(0, 8)}</text>
                       <text x={x + 22} y={Math.max(14, y - 4)} textAnchor="middle" fill="rgba(255,255,255,0.85)" fontSize="9">{item.qty}</text>
                     </g>
                   );
