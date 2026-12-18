@@ -4291,7 +4291,7 @@ function BackendGate({
 export default function App() {
   const [backendStatus, setBackendStatus] = useState<"checking" | "ready" | "down">("checking");
   const [backendMessage, setBackendMessage] = useState("Connecting to Supabase API...");
-  const [screen, setScreen] = useState<AppScreen>("landing");
+  const [screen, setScreen] = useState<AppScreen>("venue_login");
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [tenantToken, setTenantToken] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -4377,7 +4377,7 @@ export default function App() {
     setTenantToken(null);
     setSession(null);
     setStaffConfirmed(false);
-    setScreen("landing");
+    setScreen("venue_login");
   }
 
   function handleAdminLogin(token: string) {
@@ -4482,7 +4482,7 @@ export default function App() {
   }
 
   if (!tenant || !session) {
-    return <LandingPage onVenueLogin={() => setScreen("venue_login")} onSuperAdmin={() => setScreen("superadmin_login")} />;
+    return <VenueLogin onLogin={handleVenueLogin} onBack={() => setScreen("landing")} />;
   }
 
   const activeStaff = tenant.staff.find((s) => s.id === session.staffId) ?? null;
