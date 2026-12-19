@@ -768,6 +768,7 @@ function LandingPage({ onVenueLogin, onSuperAdmin }: { onVenueLogin: () => void;
         <h1 className="text-4xl sm:text-5xl md:text-6xl font-black text-foreground mb-5 leading-tight" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>
           MISTYPOS BUILT FOR<br /><span className="text-primary">BARS & VENUES</span>
         </h1>
+        <button onClick={onVenueLogin} className="mb-2 rounded-xl bg-primary px-8 py-3 text-sm font-bold tracking-wide text-primary-foreground hover:opacity-90" style={{ fontFamily: "'Barlow Condensed', sans-serif", letterSpacing: "0.06em" }}>SIGN IN</button>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 w-full max-w-4xl text-left mt-4">
           {features.map(({ icon: Icon, title, desc }) => (
             <div key={title} className="rounded-xl border border-border bg-card/30 p-5">
@@ -1176,7 +1177,7 @@ export function VenueLogin({ onLogin, onBack }: { onLogin: (t: Tenant, tenantTok
   }
 
   return (
-    <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4" style={{ fontFamily: "'Barlow', sans-serif" }}>
+    <div className="relative min-h-screen bg-background flex flex-col items-center justify-center px-4" style={{ fontFamily: "'Barlow', sans-serif" }}>
       <button onClick={onBack} className="absolute top-6 left-6 flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors"><ArrowLeft size={14} /> Back</button>
       <div className="w-full max-w-sm">
         <div className="flex items-center gap-2.5 mb-8 justify-center">
@@ -1184,8 +1185,8 @@ export function VenueLogin({ onLogin, onBack }: { onLogin: (t: Tenant, tenantTok
           <span className="text-xl font-black tracking-tight" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>MISTYPOS</span>
         </div>
         <div className="rounded-2xl border border-border bg-card/40 p-7">
-          <h2 className="text-xl font-bold mb-1" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>Venue Access</h2>
-          <p className="text-sm text-muted-foreground mb-5">Sign in with the credentials provided by your administrator.</p>
+          <h2 className="text-xl font-bold mb-1 text-center" style={{ fontFamily: "'Barlow Condensed', sans-serif" }}>Venue Access</h2>
+          <p className="text-sm text-muted-foreground mb-5 text-center">Sign in with the credentials provided by your administrator.</p>
           {error && <div className="flex items-center gap-2 rounded-lg bg-red-900/20 border border-red-900/30 px-3 py-2.5 text-xs text-red-400 mb-4"><AlertCircle size={13} />{error}</div>}
           <div className="mb-3">
             <label className="text-xs text-muted-foreground mb-1 block">Email</label>
@@ -4021,16 +4022,16 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
                   <button key={item.id} aria-label={`Add ${item.name}`} onClick={() => reportAdd(addToOrder(item), item.name)} disabled={cannotEdit}
                     className={`group relative text-left rounded-xl border p-3 transition-colors active:bg-primary/10 ${negativeSales ? "border-red-500/50 bg-red-950/25 ring-1 ring-red-500/40" : oos ? "border-amber-500/40 bg-amber-950/20 ring-1 ring-amber-500/30 cursor-pointer" : cannotEdit ? "border-border/50 bg-card/40 opacity-50 cursor-not-allowed" : !activeTabId ? "border-border/50 bg-card/40 opacity-70 cursor-pointer" : oqty > 0 ? "border-primary/40 bg-primary/5 hover:border-primary/50 cursor-pointer" : "border-border bg-card hover:border-primary/30 hover:bg-primary/5 cursor-pointer"}`}>
                     {item.image && (
-                      <div className="relative mb-2 h-28 rounded-lg overflow-hidden bg-[radial-gradient(ellipse_at_center,rgba(240,230,211,0.16),transparent_68%)]">
-                        <TillPhoto src={item.image} className="h-full w-full object-contain drop-shadow-[0_10px_14px_rgba(0,0,0,0.55)]" />
+                      <div className="relative mb-2 flex h-28 items-center justify-center rounded-lg overflow-hidden bg-[radial-gradient(ellipse_at_center,rgba(240,230,211,0.16),transparent_68%)]">
+                        <TillPhoto src={item.image} className="mx-auto max-h-full max-w-full object-contain object-center drop-shadow-[0_10px_14px_rgba(0,0,0,0.55)]" />
                       </div>
                     )}
                     {item.popular&&!negativeSales&&!oos&&<span className="absolute top-2.5 right-2.5 text-[9px] font-bold text-primary/80 uppercase" style={{ fontFamily: "'DM Mono', monospace" }}>HOT</span>}
                     {negativeSales&&<span className="absolute top-2.5 right-2.5 text-[9px] font-bold text-red-300 uppercase" style={{ fontFamily: "'DM Mono', monospace" }}>NEGATIVE SALES</span>}
                     {oos&&!negativeSales&&<span className="absolute top-2.5 right-2.5 text-[9px] font-bold text-amber-300 uppercase" style={{ fontFamily: "'DM Mono', monospace" }}>ZERO STOCK</span>}
                     {oqty>0&&!negativeSales&&!oos&&<span className={`absolute ${item.image ? "top-5 left-5" : "top-2.5 right-2.5"} w-5 h-5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold flex items-center justify-center`}>{oqty}</span>}
-                    <p className={`text-sm font-semibold text-foreground leading-tight ${item.image ? "" : "pr-6"}`} style={{ fontFamily: "'Barlow Condensed', sans-serif", fontSize: "0.92rem" }}>{item.name}</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">{item.description}</p>
+                    <p className={`text-sm font-semibold text-foreground leading-tight ${item.image ? "text-center" : "pr-6"}`} style={{ fontFamily: "'Barlow Condensed', sans-serif", fontSize: "0.92rem" }}>{item.name}</p>
+                    <p className={`text-[11px] text-muted-foreground mt-0.5 line-clamp-1 ${item.image ? "text-center" : ""}`}>{item.description}</p>
                     <div className="flex items-end justify-between mt-2">
                       <p className="text-sm font-bold text-primary tabular-nums" style={{ fontFamily: "'DM Mono', monospace" }}>{(config.currencies.find((currency) => currency.code === (item.currencyCode ?? config.defaultCurrencyCode))?.symbol ?? configuredCurrency.symbol)}{item.price.toFixed(2)}</p>
                       {item.stock!==-1&&<p className={`text-[10px] ${negativeSales ? "text-red-300 font-semibold" : oos ? "text-amber-300 font-semibold" : "text-muted-foreground"}`} style={{ fontFamily: "'DM Mono', monospace" }}>{negativeSales ? `${Math.abs(remainingStock)} below stock` : oos ? "0 left" : `${remainingStock} left`}</p>}
@@ -4291,7 +4292,7 @@ function BackendGate({
 export default function App() {
   const [backendStatus, setBackendStatus] = useState<"checking" | "ready" | "down">("checking");
   const [backendMessage, setBackendMessage] = useState("Connecting to Supabase API...");
-  const [screen, setScreen] = useState<AppScreen>("landing");
+  const [screen, setScreen] = useState<AppScreen>("venue_login");
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [tenantToken, setTenantToken] = useState<string | null>(null);
   const [session, setSession] = useState<Session | null>(null);
@@ -4377,7 +4378,7 @@ export default function App() {
     setTenantToken(null);
     setSession(null);
     setStaffConfirmed(false);
-    setScreen("landing");
+    setScreen("venue_login");
   }
 
   function handleAdminLogin(token: string) {
@@ -4482,7 +4483,7 @@ export default function App() {
   }
 
   if (!tenant || !session) {
-    return <LandingPage onVenueLogin={() => setScreen("venue_login")} onSuperAdmin={() => setScreen("superadmin_login")} />;
+    return <VenueLogin onLogin={handleVenueLogin} onBack={() => setScreen("landing")} />;
   }
 
   const activeStaff = tenant.staff.find((s) => s.id === session.staffId) ?? null;

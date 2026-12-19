@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { StaffSelector, VenueLogin } from "./App";
+import App, { StaffSelector, VenueLogin } from "./App";
 import * as api from "../lib/api";
 
 vi.mock("../lib/api", async () => {
@@ -8,6 +8,8 @@ vi.mock("../lib/api", async () => {
   return {
     ...actual,
     apiLogin: vi.fn(),
+    apiLogout: vi.fn(),
+    apiSaveTenant: vi.fn(),
     apiStartStaffSession: vi.fn(),
     apiUpdateTenantCredentials: vi.fn(),
   };
@@ -163,5 +165,72 @@ describe("StaffSelector", () => {
     expect(onSelect.mock.calls[0]?.[0]).toBe("owner-1");
     expect(onSelect.mock.calls[0]?.[1]).toBe("tenant-token-new");
     expect(onSelect.mock.calls[0]?.[2].sales).toEqual([loadedSale]);
+  });
+});
+
+const signedInTenant = {
+  id: "tenant-1",
+  email: "venue@example.com",
+  tenantToken: "tenant-token-123",
+  businessInfo: tenant.businessInfo,
+  config: tenant.config,
+  menu: [],
+  sales: [],
+  customers: [],
+  staff: tenant.staff,
+  createdAt: "2026-07-05T00:00:00.000Z",
+};
+
+describe("Bar POS entry", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true }));
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("opens the existing venue login when nobody is signed in", async () => {
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Venue Access" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "ACCESS MY POS" })).toBeInTheDocument();
+    expect(screen.queryByText("BARS & VENUES")).not.toBeInTheDocument();
+  });
+
+  it("shows the existing error when the password is wrong", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.apiLogin).mockRejectedValue(new Error("Invalid email or password"));
+    render(<App />);
+
+    await user.type(await screen.findByPlaceholderText("owner@yourvenue.co.za"), "venue@example.com");
+    await user.type(screen.getByPlaceholderText("••••••••"), "wrong-password");
+    await user.click(screen.getByRole("button", { name: "ACCESS MY POS" }));
+
+    expect(await screen.findByText("Invalid email or password")).toBeInTheDocument();
+    expect(screen.queryByText("Who is working today?")).not.toBeInTheDocument();
+    expect(api.apiLogin).toHaveBeenCalledWith("venue@example.com", "wrong-password");
+  });
+
+  it("keeps the signed-in session, then returns to the same login after sign out", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.apiLogin).mockResolvedValue(signedInTenant);
+    vi.mocked(api.apiLogout).mockResolvedValue(undefined);
+    vi.mocked(api.apiSaveTenant).mockResolvedValue({});
+    render(<App />);
+
+    await user.type(await screen.findByPlaceholderText("owner@yourvenue.co.za"), "venue@example.com");
+    await user.type(screen.getByPlaceholderText("••••••••"), "secret123");
+    await user.click(screen.getByRole("button", { name: "ACCESS MY POS" }));
+
+    expect(await screen.findByText("Who is working today?")).toBeInTheDocument();
+    expect(screen.getByText("Misty Venue".toUpperCase())).toBeInTheDocument();
+    expect(screen.getByText("owner")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Venue Access" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Not your venue? Sign out" }));
+
+    expect(await screen.findByRole("heading", { name: "Venue Access" })).toBeInTheDocument();
+    expect(screen.queryByText("Who is working today?")).not.toBeInTheDocument();
   });
 });
