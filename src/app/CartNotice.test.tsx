@@ -15,7 +15,7 @@ const receiptTemplate = {
   showPaymentMethod: true,
 };
 
-function till(stock = { black: 10, castle: 5, empty: 0 }, withTab = true) {
+function till(stock = { black: 10, castle: 5, empty: 0 }, withTab = true, openTabs = true) {
   return {
     id: "tenant-1",
     email: "venue@example.com",
@@ -72,7 +72,7 @@ function till(stock = { black: 10, castle: 5, empty: 0 }, withTab = true) {
         manageCustomers: false,
         viewSales: true,
         manageSystem: false,
-        openTabs: true,
+        openTabs,
         editOrders: true,
         chargeTabs: true,
         useClientDisplay: true,
@@ -82,12 +82,12 @@ function till(stock = { black: 10, castle: 5, empty: 0 }, withTab = true) {
   };
 }
 
-function renderTill(stock?: { black: number; castle: number; empty: number }, withTab = true) {
+function renderTill(stock?: { black: number; castle: number; empty: number }, withTab = true, openTabs = true) {
   return render(
     <>
     <TillToaster />
     <POSView
-      tenant={till(stock, withTab) as never}
+      tenant={till(stock, withTab, openTabs) as never}
       staffId="staff-1"
       onTenantChange={() => {}}
       onSalePersisted={async () => {}}
@@ -166,7 +166,7 @@ describe("cart notifications", () => {
 
   it("does not confirm an add when no tab is open, and opening payment adds nothing", async () => {
     const user = userEvent.setup();
-    const closed = renderTill(undefined, false);
+    const closed = renderTill(undefined, false, false);
     await user.click(screen.getByRole("button", { name: "Add Castle Lager" }));
     expect(screen.getByText("Open a tab before adding a product.")).toBeInTheDocument();
     expect(addedNotes()).toHaveLength(0);
