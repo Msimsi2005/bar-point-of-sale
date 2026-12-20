@@ -48,9 +48,6 @@ describe("NewTabModal", () => {
     render(<NewTabModal tenant={tenant as never} onClose={() => {}} onCreate={onCreate} />);
 
     const openButton = screen.getByRole("button", { name: "Open Tab" });
-    expect(openButton).toBeDisabled();
-
-    await user.click(screen.getByRole("button", { name: "Walk-In" }));
     expect(screen.getByLabelText("Walk-In Name")).toBeInTheDocument();
     expect(openButton).toBeEnabled();
 
@@ -89,6 +86,7 @@ describe("NewTabModal", () => {
     await user.click(screen.getByRole("button", { name: "Search" }));
     await user.selectOptions(screen.getByLabelText("Link Creditor (optional)"), "customer-2");
 
+    await user.click(screen.getByRole("button", { name: "Table" }));
     const tableInput = screen.getByLabelText("Table *");
     await user.type(tableInput, "C-17");
     await user.click(screen.getByRole("button", { name: "Open Tab" }));

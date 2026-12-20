@@ -1749,7 +1749,7 @@ export function PaymentModal({ tab, tenant, staffId, onClose, onComplete }: { ta
 
 export function NewTabModal({ tenant, onClose, onCreate }: { tenant: Tenant; onClose: () => void; onCreate: (name: string, prepaid?: number, customerId?: string) => void; }) {
   const [name, setName] = useState(""); const [payFirst, setPayFirst] = useState(false);
-  const [tabType, setTabType] = useState<"table" | "guest" | "walk-in">("table");
+  const [tabType, setTabType] = useState<"table" | "guest" | "walk-in">("walk-in");
   const [prepaidInput, setPrepaidInput] = useState(""); const [customerId, setCustomerId] = useState("");
   const [creditorQuery, setCreditorQuery] = useState("");
   const [creditorSearch, setCreditorSearch] = useState("");
@@ -3762,10 +3762,35 @@ function ClientDisplay({ activeTab, tenant, onBack }: { activeTab: Tab | null; t
 
 let _tabSeq = 10;
 
+function openWalkInTab(): Tab {
+  _tabSeq++;
+  return { id: `t${_tabSeq}`, name: "Walk-in", orders: [], opened: new Date() };
+}
+
+function staffCanOpenTabs(tenant: Tenant, staffId: string) {
+  const staff = tenant.staff.find((member) => member.id === staffId);
+  return (staff?.permissions ?? defaultPermissionsForRole(staff?.role ?? "bartender")).openTabs;
+}
+
+function openingTabs(tenant: Tenant, staffId: string): { tabs: Tab[]; activeTabId: string | null } {
+  const restoredTabs = hydrateTabs(tenant.config.posState?.tabs);
+  if (restoredTabs.length > 0) {
+    const restoredActive = tenant.config.posState?.activeTabId ?? null;
+    return {
+      tabs: restoredTabs,
+      activeTabId: restoredActive && restoredTabs.some((tab) => tab.id === restoredActive) ? restoredActive : restoredTabs[0]?.id ?? null,
+    };
+  }
+  if (!staffCanOpenTabs(tenant, staffId)) return { tabs: [], activeTabId: null };
+  const tab = openWalkInTab();
+  return { tabs: [tab], activeTabId: tab.id };
+}
+
 export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAdmin, onClient, onLogout }: { tenant: Tenant; staffId: string; onTenantChange: (t: Tenant) => void; onSalePersisted: (sale: SaleRecord, updated: Tenant) => void | Promise<void>; onAdmin: () => void; onClient: () => void; onLogout: () => void; }) {
-  const [tabs, setTabs] = useState<Tab[]>(() => hydrateTabs(tenant.config.posState?.tabs));
+  const [opening] = useState(() => openingTabs(tenant, staffId));
+  const [tabs, setTabs] = useState<Tab[]>(opening.tabs);
   const tabsRef = useRef(tabs);
-  const [activeTabId, setActiveTabId] = useState<string | null>(() => tenant.config.posState?.activeTabId ?? null);
+  const [activeTabId, setActiveTabId] = useState<string | null>(opening.activeTabId);
   const [activeCategory, setActiveCategory] = useState("All");
   const [payingTab, setPayingTab] = useState<Tab | null>(null);
   const [showNewTab, setShowNewTab] = useState(false);
@@ -3794,13 +3819,16 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
     tenantRef.current = tenant;
   }, [tenant]);
 
+  const openedFor = useRef(`${tenant.id}:${staffId}`);
   useEffect(() => {
-    const restoredTabs = hydrateTabs(tenant.config.posState?.tabs);
-    const restoredActive = tenant.config.posState?.activeTabId ?? null;
-    tabsRef.current = restoredTabs;
-    setTabs(restoredTabs);
-    setActiveTabId(restoredActive && restoredTabs.some((tab) => tab.id === restoredActive) ? restoredActive : restoredTabs[0]?.id ?? null);
-  }, [tenant.id]);
+    const key = `${tenant.id}:${staffId}`;
+    if (openedFor.current === key) return;
+    openedFor.current = key;
+    const restored = openingTabs(tenant, staffId);
+    tabsRef.current = restored.tabs;
+    setTabs(restored.tabs);
+    setActiveTabId(restored.activeTabId);
+  }, [tenant.id, staffId]);
 
   useEffect(() => {
     const maxTabSeq = tabs.reduce((max, tab) => {
@@ -3928,6 +3956,13 @@ export function POSView({ tenant, staffId, onTenantChange, onSalePersisted, onAd
   function closeTabById(id: string) {
     if (!permissions.openTabs) return;
     const next = tabsRef.current.filter((t) => t.id !== id);
+    if (next.length === 0) {
+      const tab = openWalkInTab();
+      tabsRef.current = [tab];
+      setTabs([tab]);
+      setActiveTabId(tab.id);
+      return;
+    }
     tabsRef.current = next;
     setTabs(next);
     if (activeTabId === id) setActiveTabId(null);
